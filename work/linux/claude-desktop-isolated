@@ -2,7 +2,7 @@
 set -euo pipefail
 if [[ "$EUID" == 0 || ! -r /run/claude-workspace/netns-id ]] ||
    [[ "$(readlink /proc/self/ns/net)" != "$(cat /run/claude-workspace/netns-id)" ]]; then
-    printf 'Open Claude with Desktop-Claude-WSL.cmd to use the isolated workspace.\n' >&2
+    printf 'Open Claude with Claude-WSL.cmd desktop to use the isolated workspace.\n' >&2
     exit 1
 fi
 for argument in "$@"; do
@@ -27,3 +27,4 @@ unset WAYLAND_DISPLAY
 exec /usr/lib/claude-desktop/claude-desktop \
     --ozone-platform=x11 --proxy-server=http://127.0.0.1:3128 \
     '--proxy-bypass-list=localhost;127.0.0.1;[::1]' "$@"
+

@@ -1,4 +1,4 @@
-﻿param([string]$FolderPath)
+param([string]$FolderPath)
 $ErrorActionPreference = 'Stop'
 $env:WSL_UTF8 = '1'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -137,7 +137,7 @@ try {
     $imported = & $taskWsl -d Claude-WSL -u claude --exec /usr/bin/python3 -I -c $taskCommit $taskBatch $taskFolder.Name
     if ($LASTEXITCODE -ne 0) { throw "提交导入失败，请检查 Imports/$taskBatch 下的临时目录。" }
     Write-Host ('已导入：' + $imported)
-    Write-Host '在 Files-Claude-WSL.cmd 打开的 Downloads 中，进入 Imports，即可找到本次文件夹副本。'
+    Write-Host '在 Claude-WSL.cmd files 打开的 Downloads 中，进入 Imports，即可找到本次文件夹副本。'
 } catch {
     if ($taskReceiver) { try { $taskReceiver.StandardInput.Close() } catch {} }
     if ($taskTar -and !$taskTar.HasExited) { $taskTar.Kill() }
@@ -147,3 +147,4 @@ try {
     if ($taskTar) { $taskTar.Dispose() }
     if ($taskReceiver) { $taskReceiver.Dispose() }
 }
+

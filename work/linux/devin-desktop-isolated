@@ -89,7 +89,7 @@ for proc in Path('/proc').glob('[0-9]*'):
     except (OSError, ValueError, UnicodeError, KeyError):
         continue
 if not sessions:
-    fail('Xfce desktop is not ready. Open Trial-Desktop-Claude-WSL.cmd first.', 20)
+    fail('Xfce desktop is not ready. Open Trial-Claude-WSL.cmd desktop first.', 20)
 if len(sessions) != 1:
     fail('Multiple Xfce sessions found; cannot choose a desktop safely.')
 session_pid, session_start, desktop_env = sessions[0]
@@ -146,3 +146,4 @@ os.execve('/home/claude/.local/opt/devin-desktop/3.12.32/usr/share/devin-desktop
           '--user-data-dir=' + str(PROFILE), '--password-store=gnome-libsecret',
           '--ozone-platform=x11', '--proxy-server=http://127.0.0.1:3128',
           '--proxy-bypass-list=localhost;127.0.0.1;[::1]'] + arguments, env)
+

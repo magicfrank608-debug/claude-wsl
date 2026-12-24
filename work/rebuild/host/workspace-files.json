@@ -13,11 +13,11 @@
   },
   {
     "path": "outputs/Import-Files-to-WSL.ps1",
-    "sha256": "370b1ff67f2e67f48ed53c28f08c29b00a63d46dd6260459ff1d89aaf4013395"
+    "sha256": "e073142860470806058a637feadb4979f950d3d368eb8835eca8565e9ceb9a5d"
   },
   {
     "path": "outputs/Import-Folder-to-WSL.ps1",
-    "sha256": "efc148c1a9e69b06debc01b305fc55f45db16aa43a066c4f7920da3eb2899c28"
+    "sha256": "c4da414255701e4513dc77bafa2e4261ced449b506f8e6ecf8b839db0a172fe7"
   },
   {
     "path": "outputs/Start-Claude-WSL.ps1",
@@ -37,7 +37,7 @@
   },
   {
     "path": "outputs/Start-Local-Desktop.ps1",
-    "sha256": "0aac3fec18cd57d83db7ffa0d01c6c1f8666b7e208bf5fbdfc68ae8edbb67036"
+    "sha256": "83c5e1f1b87ea60e652363587a8c5d9885023b60e41497303181eb2dab3948b4"
   },
   {
     "path": "outputs/Start-Trial-Desktop.ps1",

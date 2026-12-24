@@ -17,8 +17,8 @@ $taskRoot = $PSScriptRoot
 $taskState = Join-Path $env:LOCALAPPDATA 'ClaudeWslLocalDesktop'
 $taskControl = '/usr/local/sbin/claude-remote-control'
 if(Test-Path -LiteralPath (Join-Path $taskRoot 'local-desktop.disabled')){
-    if($Action -in @('Status','Stop')){@{disabled=$true;default_entry='Trial-Desktop-Claude-WSL.cmd'} | ConvertTo-Json;exit 0}
-    throw 'The local desktop candidate was rolled back. Use Trial-Desktop-Claude-WSL.cmd.'
+    if($Action -in @('Status','Stop')){@{disabled=$true;default_entry='Trial-Claude-WSL.cmd desktop'} | ConvertTo-Json;exit 0}
+    throw 'The local desktop candidate was rolled back. Use Trial-Claude-WSL.cmd desktop.'
 }
 
 function Invoke-LinuxControl([string]$Operation) {
@@ -185,3 +185,4 @@ try {
     }
     throw
 }
+

@@ -1,4 +1,4 @@
-﻿param([string[]]$SourcePath)
+param([string[]]$SourcePath)
 $ErrorActionPreference = 'Stop'
 $env:WSL_UTF8 = '1'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -93,9 +93,10 @@ try {
         }
     }
     Write-Host ''
-    Write-Host '完成。在 Files-Claude-WSL.cmd 打开的 Downloads 中，进入 Imports 文件夹。'
+    Write-Host '完成。在 Claude-WSL.cmd files 打开的 Downloads 中，进入 Imports 文件夹。'
     Write-Host '然后可在 WSL 内的 Claude 聊天附件或 Code 文件选择器中选择这些文件。'
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red
     exit 1
 }
+
