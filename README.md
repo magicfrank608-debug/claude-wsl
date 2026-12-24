@@ -4,7 +4,7 @@
 
 ## 内容
 
-- 根目录 `.cmd` 文件提供常用 Claude/WSL 入口，负责调用 `outputs/` 中的 PowerShell 脚本
+- 根目录仅保留 `Claude-WSL.cmd`，通过子命令调用 `outputs/` 中的 PowerShell 脚本
 - `outputs/` 包含 Claude、Cursor、Codex、文件导入和桌面维护脚本
 - `work/linux/` 包含 WSL 内的安装、桌面集成、网络和验证脚本
 - `work/rebuild/` 包含离线重建和发布检查工具
@@ -16,7 +16,7 @@
 
 1. 在 Windows PowerShell 中克隆仓库。
 2. 根据本机 WSL 发行版和网络环境检查脚本中的路径与参数。
-3. 运行根目录的 `Start-Claude-WSL.cmd`，或使用 `outputs/Start-WSL-Maintenance.ps1 -Mode Check` 做只读检查。
+3. 运行 `Claude-WSL.cmd shell`，或使用 `outputs/Start-WSL-Maintenance.ps1 -Mode Check` 做只读检查。
 4. 修改启动器后运行 `powershell.exe -NoProfile -File .\work\tests\Test-ProxyRestart.ps1`。
 
 首次使用前请阅读 `outputs/使用说明.md` 与 `work/rebuild/README.md`。脚本可能需要管理员权限、WSL 2、Windows Terminal、Node.js 或已安装的桌面应用。
@@ -28,5 +28,6 @@
 ## 许可证
 
 本项目采用 MIT 许可证，详见 [LICENSE](LICENSE)。
+
 
 

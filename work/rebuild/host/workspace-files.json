@@ -1,49 +1,5 @@
 [
   {
-    "path": "Browser-Claude-WSL.cmd",
-    "sha256": "2565ee284360a06d56bedc979e50d6140ef17f9097272957d9ba777262eb260b"
-  },
-  {
-    "path": "Desktop-Claude-WSL.cmd",
-    "sha256": "5451628f2fd796554a04e9ff25e36550f3c18fae48e81c20c796978d97d5f9ed"
-  },
-  {
-    "path": "Files-Claude-WSL.cmd",
-    "sha256": "4a819649a907ecaf1b19d981aba5140773cccdff0ab0c7d9aac2fbeac1c90cb6"
-  },
-  {
-    "path": "Import-Files-to-WSL.cmd",
-    "sha256": "f50d21d00a1d829e290805e0718cce075c9f646cbc2179fd2292f91dd25d65ae"
-  },
-  {
-    "path": "Import-Folder-to-WSL.cmd",
-    "sha256": "7f2eef04cf0a97058b2843c0fa4c9e6b36a09a2b91c27e220bbf32e330795390"
-  },
-  {
-    "path": "Login-Claude-WSL.cmd",
-    "sha256": "30b4ee5e673c7d80b127775a6de513631496563b93f90af02f906ad2713a59fc"
-  },
-  {
-    "path": "Start-Claude-WSL.cmd",
-    "sha256": "f4fe2106c84622b5cf134afba60f8a6ea4627a8f27d4b45d47472b0eaf34ab58"
-  },
-  {
-    "path": "Stop-Claude-WSL.cmd",
-    "sha256": "4a2665e26b3d32bbe15ad3382f125de1dd27ff82cced346b631f981bd4f195e8"
-  },
-  {
-    "path": "Trial-Desktop-Claude-WSL.cmd",
-    "sha256": "47973c5b05c0cc8d8c43684024dd39a5b433e6219a08c76528634c80ba73e8dc"
-  },
-  {
-    "path": "Update-Apps-WSL.cmd",
-    "sha256": "00a2431c9a0f299e659c8e1e82656ad39c7ed304d50aa0f9d147f809976f3473"
-  },
-  {
-    "path": "Update-Desktop-Claude-WSL.cmd",
-    "sha256": "8ed2079d42b50511fba27efa315e61912538513efa5ba9cfdf802a9b32c7dc81"
-  },
-  {
     "path": "outputs/Clipboard-Bridge.cs",
     "sha256": "5044327e7438798bdab36c46aa4661206b676e8085080bc6c6600d7bfeae760d"
   },
@@ -100,7 +56,7 @@
     "sha256": "3c107d54ef1b895e4980b53f517d52f3c1137101fa2637347c9ce343fc50d7b2"
   },
   {
-    "path": "Start-ClaudeCode.cmd",
-    "sha256": "bc836bd9b8ded340ac7a24afa794c500ee44984393912d69b8864555c4939d5b"
+    "path": "Claude-WSL.cmd",
+    "sha256": "556452f8afeb67b3681d1236406cfe0c0b88d64a2f4da5dcd41c55d48fc9a7fb"
   }
 ]
