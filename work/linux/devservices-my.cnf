@@ -1,0 +1,15 @@
+[mysqld]
+basedir=/home/claude/.local/opt/mysql
+datadir=/home/claude/.local/var/mysql/data
+socket=/home/claude/.local/var/mysql/mysql.sock
+pid-file=/home/claude/.local/var/mysql/mysqld.pid
+log-error=/home/claude/.local/var/mysql/log/error.log
+bind-address=127.0.0.1
+port=3306
+mysqlx=OFF
+character-set-server=utf8mb4
+collation-server=utf8mb4_0900_ai_ci
+default-time-zone='SYSTEM'
+[client]
+socket=/home/claude/.local/var/mysql/mysql.sock
+port=3306

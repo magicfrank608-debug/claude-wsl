@@ -17,7 +17,7 @@ export XMODIFIERS=@im=fcitx
 export GTK_IM_MODULE=fcitx
 export QT_IM_MODULE=fcitx
 export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/claude-workspace/input-method/bus
-export TZ=America/Phoenix
+export TZ=Etc/UTC
 export npm_config_proxy="$HTTP_PROXY"
 export npm_config_https_proxy="$HTTPS_PROXY"
 export npm_config_prefix="$HOME/.local"

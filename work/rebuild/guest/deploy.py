@@ -30,7 +30,7 @@ RDP = Path("/etc/claude-remote-desktop")
 SSH = HOME / ".local/share/cursor-ssh"
 LINKS = {
     "/usr/local/bin/cursor-linux": "/usr/local/bin/cursor-desktop-isolated",
-    "/etc/localtime": "/usr/share/zoneinfo/America/Phoenix",
+    "/etc/localtime": "/usr/share/zoneinfo/Etc/UTC",
 }
 
 

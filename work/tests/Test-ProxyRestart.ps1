@@ -142,24 +142,18 @@ class ProxyDouble {
     & $compiler /nologo /target:exe "/out:$exe" $stubSource
     if ($LASTEXITCODE -ne 0) { throw 'Could not compile the fixture proxy' }
     if ($Profile -eq 'Legacy') {
-        Save-Json 'node.json' @{name='Pinned-VPS'; type='socks5'; server='198.51.100.1'; port=1080}
+        Save-Json 'node.json' @{name='Pinned upstream'; type='socks5'; server='198.51.100.1'; port=1080}
     } else {
         $nodes = @(
-            @{name='RackNerd San Jose Hysteria 2'; type='hysteria2'; server='198.51.100.1'; port=443}
-            @{name='RackNerd San Jose Cloudflare'; type='vless'; server='198.51.100.2'; port=443}
-            @{name='RackNerd San Jose Vision'; type='vless'; server='198.51.100.3'; port=443}
+            @{name='Configured upstream 1'; type='hysteria2'; server='198.51.100.1'; port=443}
+            @{name='Configured upstream 2'; type='vless'; server='198.51.100.2'; port=443}
         )
-        Save-Json 'racknerd-auto.json' $nodes
+        Save-Json 'upstreams.json' $nodes
     }
-    $upstream = @{name='IPRoyal-ISP'; type='socks5'; server='203.0.113.1'; port=1080;
-                  username='test'; password='fixture-a'; 'dialer-proxy'='Pinned-VPS'; udp=$false}
-    if ($Profile -eq 'Live') {
-        # Use the launcher's fixed server value only. No private input or socket is needed.
-        if ([IO.File]::ReadAllText($Preparer) -notmatch "exit\.server !== '([0-9.]+)'") { throw 'Missing live pin' }
-        $upstream.server = $Matches[1]
-    }
-    Save-Json 'iproyal.json' $upstream
-    [IO.File]::WriteAllText((Join-Path $private 'exit-server.pin'), $upstream.server, $utf8)
+    $upstream = @{type='socks5'; server='203.0.113.1'; port=1080;
+                  username='test'; password='fixture-a'; udp=$false}
+    Save-Json 'exit.json' $upstream
+    [IO.File]::WriteAllText((Join-Path $private 'approved-exit.pin'), $upstream.server, $utf8)
 
     # Both launcher processes observe the same cold directory, with a delayed listener.
     $slow = Join-Path $private 'slow-start'
@@ -203,15 +197,15 @@ class ProxyDouble {
     if ((Current-Id) -ne $previous) { throw 'Unchanged config restarted the listener' }
     Write-Output 'PASS first start and reuse'
     $config = Get-Content -LiteralPath (Join-Path $private 'config.yaml') -Raw | ConvertFrom-Json
-    $expected = if ($Profile -eq 'Legacy') { 'Pinned-VPS' } else { 'RackNerd Auto' }
+    $expected = if ($Profile -eq 'Legacy') { 'Pinned upstream' } else { 'Upstream fallback' }
     if ($config.proxies[-1].'dialer-proxy' -ne $expected -or $config.rules.Count -ne 1 -or
-        $config.rules[0] -ne 'MATCH,IPRoyal-ISP' -or $config.'lan-allowed-ips'.Count -ne 1 -or
+        $config.rules[0] -ne 'MATCH,Pinned exit' -or $config.'lan-allowed-ips'.Count -ne 1 -or
         $config.'lan-allowed-ips'[0] -ne "$source/32") { throw 'Unexpected generated policy' }
     Write-Output "PASS $Profile configuration"
     $gateway = '192.0.2.10'; Confirm-Restart 'gateway change' $previous
     $previous = Current-Id; $source = '192.0.2.11'; Confirm-Restart 'source change' $previous
     $previous = Current-Id; $adapter = 'Other NIC'; Confirm-Restart 'adapter change' $previous
-    $previous = Current-Id; $upstream.password = 'fixture-b'; Save-Json 'iproyal.json' $upstream
+    $previous = Current-Id; $upstream.password = 'fixture-b'; Save-Json 'exit.json' $upstream
     Confirm-Restart 'upstream config change' $previous
 
     $applied = Join-Path $private 'applied-config.json'
@@ -236,22 +230,30 @@ class ProxyDouble {
     if (!$calls.Contains('close')) { throw 'Foreign listener did not close the gate' }
     if ((Current-Id) -ne $previous) { throw 'Foreign listener changed a process' }
     Write-Output 'PASS foreign listener'
-    $upstream.udp = $true; Save-Json 'iproyal.json' $upstream
+    $upstream.udp = $true; Save-Json 'exit.json' $upstream
     Invoke-Fixture 'invalid private input' -ShouldFail
     if (!$calls.Contains('close')) { throw 'Invalid private input did not close the gate' }
-    $upstream.udp = $false; Save-Json 'iproyal.json' $upstream
+    $upstream.udp = $false; Save-Json 'exit.json' $upstream
     Invoke-Fixture 'recovery after invalid input'
     Write-Output 'PASS invalid private input and recovery'
     if ($Profile -ne 'Legacy') {
         $nodes[0]['skip-cert-verify'] = $true
-        Save-Json 'racknerd-auto.json' $nodes
+        Save-Json 'upstreams.json' $nodes
         Invoke-Fixture 'certificate verification disabled' -ShouldFail
         if (!$calls.Contains('close')) { throw 'Insecure configuration did not close the gate' }
         $nodes[0].Remove('skip-cert-verify')
-        Save-Json 'racknerd-auto.json' $nodes
+        Save-Json 'upstreams.json' $nodes
         Invoke-Fixture 'recovery after certificate policy rejection'
         Write-Output 'PASS certificate policy and recovery'
     }
+
+    $pin = Join-Path $private 'approved-exit.pin'
+    [IO.File]::WriteAllText($pin, '203.0.113.99', $utf8)
+    Invoke-Fixture 'wrong exit pin' -ShouldFail
+    if (!$calls.Contains('close')) { throw 'Wrong pin did not close the gate' }
+    [IO.File]::WriteAllText($pin, $upstream.server, $utf8)
+    Invoke-Fixture 'pin recovery'
+    Write-Output 'PASS exit pin mismatch and recovery'
 
     $validation = Join-Path $private 'reject-validation'
     $null = New-Item -ItemType File -Path $validation

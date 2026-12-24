@@ -19,9 +19,9 @@ $private = Read-Host '输入已恢复的私有代理参数目录'
 
 在受保护的独立目录里放入三个文件。请勿复制整个运行目录，也不要把私有文件放入发布包。
 
-- 当前多节点配置使用 `racknerd-auto.json`，旧版单节点配置使用 `node.json`。只放其中一个。
-- `iproyal.json` 来自个人私有备份。
-- `exit-server.pin` 单独存一行经确认的代理服务器 IPv4。Linux 生产安装另需经确认的公网出口 IPv4，用于根目录文档中的 `--expected-ip-file`。
+- 当前多节点配置使用 `upstreams.json`，旧版单节点配置使用 `node.json`。只放其中一个。
+- `exit.json` 来自个人私有备份。
+- `approved-exit.pin` 单独存一行经确认的代理服务器 IPv4。Linux 生产安装另需经确认的公网出口 IPv4，用于根目录文档中的 `--expected-ip-file`。
 
 初始化器在复制前后离线校验输入并限制新机目录权限。实际出口复核需要供应商及检测站点可达。
 
@@ -65,3 +65,4 @@ if (Test-Path -LiteralPath $known) { throw '请核对已有主机记录并手动
 在同一 WSL 所有者的管理员 PowerShell 窗口执行；需要安装 Tailscale 时追加 -TailscaleMsi 和 MSI 的绝对路径。该入口将脚本复制到 %ProgramData%\ClaudeWslRemote 并生成新的主机身份。使用该目录中的 Manage-Remote.ps1 执行 Status 和 ConfigureNetwork。远端客户端通过 Setup-Client.ps1 -Action GenerateKeys 生成设备密钥。宿主用 AddClient 登记设备公钥及 Tailscale 地址，用 ExportClient 生成客户资料。远端再从导出目录执行 Setup-Client.ps1 -Action InstallConfig 并核对指纹。
 
 profile/.wslconfig.example 与 profile/.wslgconfig.example 是可选的用户全局配置示例。按目标机资源和显示设备合并所需项目，保留其他发行版使用的设置。
+

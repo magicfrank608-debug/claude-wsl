@@ -6,18 +6,18 @@ $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath $Workspace).ProviderPath
 $target=Join-Path $root 'runtime/proxy'
 if (!(Test-Path -LiteralPath (Join-Path $target 'mihomo.exe') -PathType Leaf)) {throw 'Select a staged workspace first.'}
-$upstreams = @('node.json','racknerd-auto.json')
+$upstreams = @('node.json','upstreams.json')
 $selected = @($upstreams | Where-Object { Test-Path -LiteralPath (Join-Path $PrivateInputDirectory $_) -PathType Leaf })
 if ($selected.Count -ne 1) { throw 'Supply exactly one upstream file in a separate input directory.' }
-foreach ($file in $upstreams + 'mars.json') {
+foreach ($file in $upstreams + 'alternate-exit.json') {
     if (Test-Path -LiteralPath (Join-Path $target $file)) { throw 'An upstream or exit configuration already exists.' }
 }
-$names=@($selected[0],'iproyal.json','exit-server.pin')
+$names=@($selected[0],'exit.json','approved-exit.pin')
 foreach ($name in $names) {
     if (Test-Path -LiteralPath (Join-Path $target $name)) {throw 'Private inputs already exist. Refusing to replace them.'}
     if (!(Test-Path -LiteralPath (Join-Path $PrivateInputDirectory $name) -PathType Leaf)) {throw "Missing private input: $name"}
 }
-$pin=(Get-Content -LiteralPath (Join-Path $PrivateInputDirectory 'exit-server.pin') -Raw).Trim()
+$pin=(Get-Content -LiteralPath (Join-Path $PrivateInputDirectory 'approved-exit.pin') -Raw).Trim()
 $ip=$null
 if (![Net.IPAddress]::TryParse($pin,[ref]$ip) -or $ip.AddressFamily -ne 'InterNetwork' -or $ip.ToString() -ne $pin) {throw 'Invalid pinned server IPv4.'}
 # Validate in memory using the same policy as the staged launcher.

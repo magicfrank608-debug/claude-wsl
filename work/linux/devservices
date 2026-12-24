@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start/stop the user-space MySQL, Redis, and MinIO used by my_community.
+# Start/stop the user-space MySQL, Redis, and MinIO.
 # Usage: devservices start|stop|status
 set -u
 L="$HOME/.local"

@@ -1,5 +1,2 @@
 [wsl2]
-memory=24GB
-processors=8
-swap=8GB
 localhostForwarding=true

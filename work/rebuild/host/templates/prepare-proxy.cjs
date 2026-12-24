@@ -7,7 +7,7 @@ const privateDir = checkOnly ? process.argv[3] : path.join(__dirname, 'proxy');
 // Never forward parser excerpts from files containing passwords to launcher logs.
 function readPrivate(file) {
   try {
-    return JSON.parse(fs.readFileSync(path.join(privateDir, file), 'utf8'));
+    return JSON.parse(fs.readFileSync(path.join(privateDir, file), 'utf8').replace(/^\uFEFF/, ''));
   } catch {
     throw new Error('Cannot read or parse private input: ' + file);
   }
@@ -28,42 +28,37 @@ async function main() {
   const [gateway, sourceIp, physicalInterface] = process.argv.slice(2);
   if (!checkOnly && (!net.isIPv4(gateway) || !net.isIPv4(sourceIp) || !physicalInterface))
     throw new Error('Expected gateway IPv4, WSL source IPv4 and physical interface.');
-  const multi = fs.existsSync(path.join(privateDir, 'racknerd-auto.json'));
+  const multi = fs.existsSync(path.join(privateDir, 'upstreams.json'));
   if (multi === fs.existsSync(path.join(privateDir, 'node.json')))
     throw new Error('Expected exactly one upstream configuration.');
-  let proxies, node;
-  if (multi) {
-    proxies = readPrivate('racknerd-auto.json');
-    const names = ['Hysteria 2', 'Cloudflare', 'Vision'].map(s => 'RackNerd San Jose ' + s);
-    if (!Array.isArray(proxies) || proxies.length !== 3 || proxies.some((p,i) => !p || p.name !== names[i] ||
-        p.type !== ['hysteria2','vless','vless'][i] || !net.isIPv4(p.server) ||
-        !Number.isInteger(p.port) || p.port < 1 || p.port > 65535 ||
-        p['skip-cert-verify'] || p['dialer-proxy']))
-      throw new Error('Invalid RackNerd upstreams; offline.');
-    node = { name: 'RackNerd Auto', type: 'fallback', proxies: names,
-      url: 'https://www.google.com/generate_204', 'expected-status': '204',
-      interval: 180, timeout: 8500, lazy: true };
-  } else {
-    node = readPrivate('node.json');
-    if (!node || !net.isIPv4(node.server) || node.name !== 'Pinned-VPS' ||
-        node['skip-cert-verify'] || node['dialer-proxy'])
-      throw new Error('Invalid pinned upstream.');
-    proxies = [node];
-  }
-  const pinnedExit = fs.readFileSync(path.join(privateDir, 'exit-server.pin'), 'utf8').trim();
+  const proxies = multi ? readPrivate('upstreams.json') : [readPrivate('node.json')];
+  const targetName = 'Pinned exit';
+  const fallback = 'Upstream fallback';
+  const reserved = new Set([targetName, fallback, 'DIRECT', 'REJECT', 'GLOBAL', 'PASS']);
+  if (!Array.isArray(proxies) || !proxies.length || proxies.some(p =>
+      !p || typeof p.name !== 'string' || !p.name.trim() || reserved.has(p.name) ||
+      !['socks5', 'http', 'vless', 'vmess', 'trojan', 'hysteria2', 'ss'].includes(p.type) ||
+      !net.isIPv4(p.server) || !Number.isInteger(p.port) || p.port < 1 || p.port > 65535 ||
+      p['skip-cert-verify'] || p['dialer-proxy']))
+    throw new Error('Invalid upstream configuration; offline.');
+  const names = proxies.map(p => p.name);
+  if (new Set(names).size !== names.length) throw new Error('Duplicate upstream names.');
+  const node = multi ? { name: fallback, type: 'fallback', proxies: names,
+    url: 'https://www.google.com/generate_204', 'expected-status': '204',
+    interval: 180, timeout: 8500, lazy: true } : proxies[0];
+  const pinnedExit = fs.readFileSync(path.join(privateDir, 'approved-exit.pin'), 'utf8').trim();
   if (!net.isIPv4(pinnedExit)) throw new Error('Invalid approved exit server pin.');
-  const targetName = 'IPRoyal-ISP';
-  if (fs.existsSync(path.join(privateDir, 'mars.json')))
-    throw new Error('Ambiguous ISP configuration; offline.');
-  const exit = readPrivate('iproyal.json');
-  if (!exit || exit.name !== targetName || exit.type !== 'socks5' || exit.server !== pinnedExit ||
+  if (fs.existsSync(path.join(privateDir, 'alternate-exit.json')))
+    throw new Error('Ambiguous exit configuration; offline.');
+  const exit = readPrivate('exit.json');
+  if (!exit || exit.type !== 'socks5' || exit.server !== pinnedExit ||
       !Number.isInteger(exit.port) || exit.port < 1 || exit.port > 65535 ||
       typeof exit.username !== 'string' || !exit.username ||
       typeof exit.password !== 'string' || !exit.password ||
-      exit['dialer-proxy'] !== 'Pinned-VPS' || exit.udp !== false)
-    throw new Error('Invalid ISP SOCKS5 configuration; refusing to fall back to the VPS exit.');
+      exit['dialer-proxy'] !== undefined || exit.udp !== false)
+    throw new Error('Invalid SOCKS5 exit configuration; refusing to use the approved exit.');
   if (checkOnly) return;
-  proxies.push({...exit, 'dialer-proxy': node.name});
+  proxies.push({...exit, name: targetName, 'dialer-proxy': node.name});
   const config = {
     port: 17897,
     'allow-lan': true,

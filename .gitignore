@@ -34,7 +34,7 @@ outputs/*.zip
 outputs/*.sha256
 outputs/*-audit-*/
 outputs/network-audit/
-outputs/mars-risk-*/
+outputs/*/
 outputs/*backup*
 outputs/*.bak-*
 
@@ -59,8 +59,17 @@ AGENTS.md
 outputs/*.md
 !outputs/使用说明.md
 work/linux/*audit*
-work/linux/*.gpg
-work/linux/devservices-my.cnf
-work/linux/settings.json
+*.rdp
+
+
 work/linux/bidi-ip-client.cjs
-work/linux/claude-desktop-archive-keyring.asc
+
+
+*.before-*
+.env*
+*.pin
+*.pem
+*.key
+exit.json
+node.json
+upstreams.json

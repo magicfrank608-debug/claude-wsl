@@ -5,7 +5,7 @@ p=Path('/home/claude/.codex/AGENTS.md')
 text=p.read_text()
 start=text.index('## 本机已知问题：')
 end=text.index('## 怎么调用',start)
-new='''## 本机沙箱与 WSLg 挂载（2026-10-16 已修复）
+new='''## 本机沙箱与 WSLg 挂载（已修复）
 本机曾出现 `bwrap: Can't mkdir parents for /mnt/wslg/distro/tmp/codex-daemon-1000: Permission denied`。
 原因是隔离启动器把 WSLg 的发行版别名遮成权限 000，与 Codex 遮蔽自身通信目录的挂载冲突；并非 Claude 执行报错。
 启动器现在使用只读空 tmpfs，并预留空的 `tmp/codex-daemon-1000` 挂载位置；真实发行版别名、Windows 共享仍不可访问。
@@ -21,7 +21,7 @@ p=Path('/home/claude/.claude/CLAUDE.md')
 text=p.read_text()
 start=text.index('## 本机已知问题：')
 end=text.index('## 怎么调用',start)
-new='''## 本机 Codex 沙箱与 WSLg 挂载（2026-10-16 已修复）
+new='''## 本机 Codex 沙箱与 WSLg 挂载（已修复）
 本机曾出现 `bwrap: Can't mkdir parents for /mnt/wslg/distro/tmp/codex-daemon-1000: Permission denied`。
 隔离启动器已将冲突的 000 目录遮罩改为只读空 tmpfs，并预留 Codex 所需空挂载位置；真实别名目录和 Windows 共享仍受隔离。
 现有桌面会话也已应用修复，并已成功运行沙箱内的 Claude 版本命令。
@@ -33,3 +33,4 @@ backup=p.with_name(p.name+'.before-codex-mount-fix')
 if not backup.exists(): shutil.copy2(p,backup)
 p.write_text(text[:start]+new+text[end:])
 print('Updated local collaboration notes; preserved stop-on-sandbox-error rule.')
+

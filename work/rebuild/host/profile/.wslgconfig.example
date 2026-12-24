@@ -1,2 +1,2 @@
 [system-distro-env]
-WESTON_RDP_MONITOR_REFRESH_RATE=144
+# Optional: set WESTON_RDP_MONITOR_REFRESH_RATE to match your display.
