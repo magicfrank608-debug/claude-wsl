@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Claude
+Icon=/usr/lib/claude-desktop/resources/icon.png
+Exec=/usr/local/bin/claude-trial-app claude
+Terminal=false

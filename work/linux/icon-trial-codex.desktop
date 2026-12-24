@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Codex (ChatGPT)
+Icon=chatgpt
+Exec=/usr/local/bin/claude-trial-app codex-desktop
+Terminal=false

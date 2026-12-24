@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "organization": "Claude-WSL",
+  "limits": {
+    "clients": ["local-browser", "remote"],
+    "connect": false,
+    "previewTunnel": false,
+    "telemetry": false,
+    "providers": {
+      "allowedDrivers": ["claudeAgent"],
+      "instances": {
+        "claudeAgent": {
+          "locked": true,
+          "binaryPath": "/home/claude/.local/bin/claude"
+        }
+      }
+    }
+  }
+}

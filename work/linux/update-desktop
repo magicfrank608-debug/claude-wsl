@@ -1,0 +1,26 @@
+#!/bin/bash
+set -euo pipefail
+[[ "$EUID" == 0 ]] || exit 1
+[[ "$(readlink /proc/self/ns/net)" == "$(cat /run/claude-workspace/netns-id)" ]] || exit 1
+if pgrep -x claude-desktop >/dev/null; then
+    printf 'Save your work and close the Linux Claude Desktop before updating.\n' >&2
+    exit 1
+fi
+export DEBIAN_FRONTEND=noninteractive
+export LC_ALL=C.UTF-8
+options=(-o Acquire::http::Proxy=http://127.0.0.1:3128
+         -o Acquire::https::Proxy=http://127.0.0.1:3128
+         -o Acquire::Languages=none -o Acquire::Retries=2
+         -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+fingerprint=$(gpg --batch --with-colons --show-keys /usr/share/keyrings/claude-desktop-archive-keyring.asc | awk -F: '$1=="fpr" && !found {print $10;found=1}')
+[[ "$fingerprint" == 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE ]] || exit 1
+apt-get "${options[@]}" -o APT::Update::Error-Mode=any update
+candidate=$(apt-cache policy claude-desktop | awk '/Candidate:/ && !found {print $2;found=1}')
+[[ "$candidate" =~ ^[0-9][0-9.]*$ ]] || exit 1
+apt-get "${options[@]}" --no-install-recommends --allow-change-held-packages \
+    --download-only install -y "claude-desktop=$candidate"
+apt-get "${options[@]}" --no-install-recommends --allow-change-held-packages \
+    --no-download install -y "claude-desktop=$candidate"
+apt-mark hold claude-desktop
+dpkg-query -W -f='${Package} ${Version}\n' claude-desktop
+printf 'Run the desktop isolation verification after updating, before account use.\n'

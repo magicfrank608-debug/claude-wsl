@@ -1,0 +1,436 @@
+#!/usr/bin/python3
+"""Fail-closed host-namespace proxy gate, with a separate unprivileged probe user."""
+import concurrent.futures
+import fcntl
+import ipaddress
+import json
+import http.client
+import os
+from pathlib import Path
+import pwd
+import select
+import signal
+import subprocess
+import sys
+import time
+from urllib.parse import urlsplit
+
+STATE = Path('/run/claude-egress-guard')
+EXPECTED = '@@EXPECTED_EGRESS_IPV4@@'
+ENDPOINTS = ('https://api.ipify.org', 'https://ipv4.icanhazip.com')
+SELF = '/usr/local/sbin/claude-egress-guard'
+STATE.mkdir(mode=0o755, exist_ok=True)
+if len(sys.argv) == 4 and sys.argv[1] == 'worker':
+    endpoint, gateway = sys.argv[2:4]
+    if endpoint not in ENDPOINTS or os.geteuid() != pwd.getpwnam('claude-egress').pw_uid:
+        raise SystemExit(1)
+    remote = urlsplit(endpoint)
+    connection = None
+    for line in sys.stdin:
+        try:
+            if connection is None:
+                connection = http.client.HTTPSConnection(gateway, 17897, timeout=4)
+                connection.set_tunnel(remote.hostname, 443)
+            connection.request('GET', remote.path or '/', headers={'Accept': 'text/plain'})
+            response = connection.getresponse()
+            data = response.read(257).decode().strip()
+            ok = response.status == 200 and data == EXPECTED
+            result = {'endpoint': endpoint, 'ip': data if len(data) < 256 else None,
+                      'ok': ok, 'error': None if ok else 'unexpected_response'}
+        except Exception as error:
+            if connection is not None:
+                connection.close()
+            connection = None
+            result = {'endpoint': endpoint, 'ip': None, 'ok': False,
+                      'error': type(error).__name__}
+        print(json.dumps(result), flush=True)
+    raise SystemExit(0)
+if os.geteuid() != 0:
+    raise SystemExit('The network guard requires root management privileges.')
+
+def call(args, **kwargs):
+    return subprocess.run(args, capture_output=True, text=True, **kwargs)
+
+def nft(script):
+    result = call(['/usr/sbin/nft', '-f', '-'], input=script, timeout=5)
+    if result.returncode:
+        raise RuntimeError('Cannot enforce the network guard: ' + result.stderr.strip())
+
+def read_status():
+    try:
+        return json.loads((STATE / 'status.json').read_text())
+    except (OSError, ValueError):
+        return {'open': False}
+
+def write_status(data):
+    data['checked_at'] = time.time()
+    temp = STATE / 'status.new'
+    temp.write_text(json.dumps(data))
+    temp.chmod(0o644)
+    temp.replace(STATE / 'status.json')
+
+class Lock:
+    def __enter__(self):
+        self.file = (STATE / 'control.lock').open('a')
+        fcntl.flock(self.file, fcntl.LOCK_EX)
+    def __exit__(self, *args):
+        self.file.close()
+
+def current_gateway():
+    routes = json.loads(call(['/usr/sbin/ip', '-j', 'route']).stdout)
+    return str(ipaddress.IPv4Address(next(r['gateway'] for r in routes if r['dst'] == 'default')))
+
+def cleanup_stale_local_feature(owner_path=None, flag_path=None, boot_path=None):
+    owner_path = owner_path or Path('/etc/claude-workspace/local-desktop-owner.json')
+    flag_path = flag_path or Path('/etc/claude-workspace/remote-desktop.enabled')
+    boot_path = boot_path or Path('/proc/sys/kernel/random/boot_id')
+    if not owner_path.exists():
+        return False
+    fd = os.open(owner_path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        if info.st_uid != 0 or (info.st_mode & 0o777) != 0o600 or info.st_size > 4096:
+            raise RuntimeError('Invalid local desktop owner marker')
+        data = json.loads(os.read(fd,4097))
+    finally:
+        os.close(fd)
+    if data.get('owner') != 'claude-local-desktop-v1':
+        raise RuntimeError('Unexpected local desktop owner marker')
+    if data.get('boot_id') == boot_path.read_text().strip():
+        return False
+    if not data.get('feature_was_enabled', True):
+        flag_path.unlink(missing_ok=True)
+    owner_path.unlink(missing_ok=True)
+    return True
+def apply_policy(gateway):
+    cleanup_stale_local_feature()
+    uid = pwd.getpwnam('claude-egress').pw_uid
+    exists = call(['/usr/sbin/nft', 'list', 'table', 'inet', 'claude_egress']).returncode == 0
+    prefix = 'delete table inet claude_egress\n' if exists else ''
+    android_input = android_output = ''
+    if Path('/etc/claude-workspace/android-bridge.enabled').is_file():
+        android_input = f'''iifname "eth0" ip saddr {gateway} tcp dport {{ 53, 17900 }} accept comment "claude_android_bridge_v1"
+  iifname "eth0" ip saddr {gateway} udp dport 53 accept comment "claude_android_bridge_v1"'''
+        android_output = f'''oifname "eth0" ip daddr {gateway} tcp sport {{ 53, 17900 }} ct direction reply ct state established accept comment "claude_android_bridge_v1"
+  oifname "eth0" ip daddr {gateway} udp sport 53 ct direction reply ct state established accept comment "claude_android_bridge_v1"'''
+    vpn_input = vpn_output = ''
+    if Path('/etc/claude-workspace/android-vpn.enabled').is_file():
+        vpn_input = f'''iifname "eth0" ip saddr {gateway} udp dport 51820 accept comment "claude_android_vpn_v1"
+  iifname "ca-wg" ip saddr 10.77.0.2 tcp dport {{ 53, 12345 }} accept comment "claude_android_vpn_v1"
+  iifname "ca-wg" ip saddr 10.77.0.2 udp dport 53 accept comment "claude_android_vpn_v1"'''
+        vpn_output = f'''oifname "eth0" ip daddr {gateway} udp sport 51820 ct direction reply ct state established accept comment "claude_android_vpn_v1"
+  oifname "ca-wg" ip daddr 10.77.0.2 tcp sport {{ 53, 12345 }} ct direction reply ct state established accept comment "claude_android_vpn_v1"
+  oifname "ca-wg" ip daddr 10.77.0.2 udp sport 53 ct direction reply ct state established accept comment "claude_android_vpn_v1"'''
+    remote_input = remote_output = remote_loopback = ''
+    remote_enabled = Path('/etc/claude-workspace/remote-desktop.enabled').is_file()
+    if remote_enabled:
+        remote_input = f'iifname "eth0" ip saddr {gateway} tcp dport 3390 accept comment "claude_remote_desktop_v1"'
+        remote_output = f'oifname "eth0" ip daddr {gateway} tcp sport 3390 ct direction reply ct state established accept comment "claude_remote_desktop_v1"'
+        remote_uid = pwd.getpwnam('xrdp').pw_uid
+        remote_loopback = f'ip daddr 127.0.0.1 tcp dport 59191 meta skuid != {remote_uid} reject comment "claude_remote_desktop_v1"'
+    nft(prefix + f'''table inet claude_egress {{
+ set application_lease {{ type ipv4_addr; flags timeout; timeout 12s; }}
+ chain input {{ type filter hook input priority -150; policy drop;
+  iifname "lo" accept
+  ct state established,related accept
+  {android_input}
+  {remote_input}
+  {vpn_input}
+ }}
+ chain output {{ type filter hook output priority -150; policy drop;
+  {remote_loopback}
+  oifname "lo" accept
+  {android_output}
+  {remote_output}
+  {vpn_output}
+  meta skuid {uid} ip daddr {gateway} tcp dport 17897 accept
+  ip daddr @application_lease tcp dport 17897 accept
+ }}
+ chain forward {{ type filter hook forward priority -150; policy drop; }}
+}}
+''')
+    (STATE / 'feature-remote-desktop').write_text('yes' if remote_enabled else 'no')
+    (STATE / 'gateway').write_text(gateway)
+    write_status({'open': False, 'gateway': gateway, 'expected_ip': EXPECTED,
+                  'reason': 'boot_or_policy_change'})
+
+def close_gate(reason, recoverable=False):
+    nft('flush set inet claude_egress application_lease\n')
+    gateway = (STATE / 'gateway').read_text().strip()
+    # Other guard processes can close the gate between two monitor checks.
+    # Invalidate retained probe sockets before disconnecting proxy traffic.
+    generation = STATE / 'probe-generation.new'
+    generation.write_text(os.urandom(16).hex())
+    generation.replace(STATE / 'probe-generation')
+    call(['/usr/bin/ss', '-K', 'dst', gateway, 'dport', '=', '17897'], timeout=3)
+    status = read_status()
+    status.update(open=False, reason=reason,
+                  auto_recovery_eligible=recoverable, recovery_successes=0)
+    write_status(status)
+
+WORKERS = {}
+worker_context = None
+
+def probe(gateway):
+    global worker_context
+    if sys.argv[1:2] == ['monitor']:
+        try:
+            generation = (STATE / 'probe-generation').read_text()
+        except FileNotFoundError:
+            generation = None
+        context = (gateway, generation)
+        if context != worker_context:
+            # Called under the control lock, before either probe thread starts.
+            for worker in WORKERS.values():
+                worker.kill()
+                worker.wait()
+                worker.stdin.close()
+                worker.stdout.close()
+            WORKERS.clear()
+            worker_context = context
+    def one(url):
+        if len(sys.argv) > 1 and sys.argv[1] == 'monitor':
+            worker = WORKERS.get(url)
+            if worker is None or worker.poll() is not None:
+                worker = subprocess.Popen(['/usr/bin/setpriv', '--reuid=claude-egress',
+                    '--regid=claude-egress', '--init-groups', '--no-new-privs',
+                    '--bounding-set=-all', '--inh-caps=-all', '--ambient-caps=-all',
+                    SELF, 'worker', url, gateway], stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                WORKERS[url] = worker
+            try:
+                worker.stdin.write('query\n')
+                worker.stdin.flush()
+                if not select.select([worker.stdout], [], [], 4)[0]:
+                    raise TimeoutError()
+                return json.loads(worker.stdout.readline())
+            except Exception as error:
+                worker.kill()
+                worker.wait()
+                WORKERS.pop(url, None)
+                return {'endpoint': url, 'ip': None, 'ok': False, 'error': type(error).__name__}
+        result = call(['/usr/bin/setpriv', '--reuid=claude-egress', '--regid=claude-egress',
+                       '--init-groups', '--no-new-privs', '--bounding-set=-all',
+                       '--inh-caps=-all', '--ambient-caps=-all', '/usr/bin/env', '-i',
+                       'PATH=/usr/bin:/bin', 'HOME=/nonexistent', '/usr/bin/curl',
+                       '--proxy', f'http://{gateway}:17897', '--noproxy', '',
+                       '--fail', '--silent', '--show-error', '--connect-timeout', '2',
+                       '--max-time', '4', '--max-filesize', '256', url], timeout=5)
+        value = result.stdout.strip() if result.returncode == 0 else None
+        return {'endpoint': url, 'ip': value, 'ok': value == EXPECTED,
+                'error': None if value == EXPECTED else ('unexpected_ip' if value else 'unreachable'),
+                'curl_exit': result.returncode}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(one, ENDPOINTS))
+    return all(item['ok'] for item in results), results
+
+def monitor_alive():
+    try:
+        pid = int((STATE / 'monitor.pid').read_text())
+        command = Path(f'/proc/{pid}/cmdline').read_bytes()
+        return b'claude-egress-guard\x00monitor' in command
+    except (OSError, ValueError):
+        return False
+
+def start_monitor():
+    if not monitor_alive():
+        log = (STATE / 'monitor.log').open('a')
+        process = subprocess.Popen([SELF, 'monitor'], stdin=subprocess.DEVNULL,
+                                   stdout=log, stderr=log, start_new_session=True,
+                                   close_fds=True)
+        (STATE / 'monitor.pid').write_text(str(process.pid))
+
+def ensure_policy(gateway):
+    cleanup_stale_local_feature()
+    try:
+        same = (STATE / 'gateway').read_text().strip() == gateway
+    except OSError:
+        same = False
+    exists = call(['/usr/sbin/nft', 'list', 'table', 'inet', 'claude_egress']).returncode == 0
+    feature_path = STATE / 'feature-remote-desktop'
+    feature = 'yes' if Path('/etc/claude-workspace/remote-desktop.enabled').is_file() else 'no'
+    feature_changed = not feature_path.exists() or feature_path.read_text() != feature
+    if not same or not exists or feature_changed:
+        apply_policy(gateway)
+
+AUTO_RECOVERY_CHECKS = 3
+
+def recovery_decision(previous, gateway, ok, resume, now):
+    same_policy = previous.get('gateway') == gateway and previous.get('expected_ip') == EXPECTED
+    age = now - previous.get('checked_at', 0)
+    recent = 0 <= age < 12
+    eligible = same_policy and bool(previous.get('open') or previous.get('auto_recovery_eligible'))
+    if resume and ok:
+        return True, True, 0, 'verified', False
+    if ok and same_policy and previous.get('open') and recent:
+        return True, True, 0, 'verified', False
+    successes = 0
+    if eligible and ok:
+        old = previous.get('recovery_successes', 0)
+        old = old if isinstance(old, int) and 0 <= old < AUTO_RECOVERY_CHECKS else 0
+        successes = old + 1 if recent and not previous.get('open') else 1
+        if successes >= AUTO_RECOVERY_CHECKS:
+            return True, True, 0, 'verified', True
+    if eligible:
+        reason = 'recovery_checks_pending' if ok else 'egress_check_failed'
+    else:
+        reason = previous.get('reason', 'manual_resume_required')
+        if reason == 'verified':
+            reason = 'manual_resume_required'
+    return False, eligible, successes, reason, False
+
+def evaluate(resume=False):
+    gateway = (STATE / 'gateway').read_text().strip()
+    previous = read_status()
+    cached = previous.get('probes', [])
+    fresh = time.time() - previous.get('checked_at', 0) < 4
+    valid_cached = (len(cached) == 2 and {p.get('endpoint') for p in cached} == set(ENDPOINTS)
+                    and all(p.get('ok') and p.get('ip') == EXPECTED for p in cached))
+    if resume and fresh and valid_cached and monitor_alive():
+        ok, results = True, cached
+    else:
+        ok, results = probe(gateway)
+    # Auto-recovery never uses cached probes; validate both destinations and IPs.
+    ok = bool(ok and len(results) == 2
+              and {p.get('endpoint') for p in results} == set(ENDPOINTS)
+              and all(p.get('ok') and p.get('ip') == EXPECTED for p in results))
+    opened, eligible, successes, reason, recovered = recovery_decision(
+        previous, gateway, ok, resume, time.time())
+    if opened:
+        # A timed kernel lease also closes the gate if this monitor dies.
+        nft(f'flush set inet claude_egress application_lease\n'
+            f'add element inet claude_egress application_lease {{ {gateway} timeout 12s }}\n')
+    else:
+        close_gate(reason, recoverable=eligible)
+    status = {'open': opened, 'gateway': gateway, 'expected_ip': EXPECTED,
+              'probes': results, 'reason': reason,
+              'auto_recovery_eligible': eligible, 'recovery_successes': successes,
+              'auto_recovery_checks': AUTO_RECOVERY_CHECKS}
+    if recovered:
+        status['last_auto_recovery_at'] = time.time()
+        print(json.dumps({'event': 'egress_auto_recovered',
+                          'successful_checks': AUTO_RECOVERY_CHECKS}), flush=True)
+    elif previous.get('last_auto_recovery_at'):
+        status['last_auto_recovery_at'] = previous['last_auto_recovery_at']
+    if not ok:
+        status['last_failure'] = {'at': time.time(), 'probes': results}
+        print(json.dumps({'event': 'egress_check_failed', 'probes': results}), flush=True)
+    elif previous.get('last_failure'):
+        status['last_failure'] = previous['last_failure']
+    write_status(status)
+    return status
+
+action = sys.argv[1] if len(sys.argv) > 1 else 'status'
+if action == 'status':
+    status = read_status()
+    status['monitor_alive'] = monitor_alive()
+    status['kernel_lease'] = call(['/usr/sbin/nft', 'list', 'set', 'inet', 'claude_egress',
+                                 'application_lease']).stdout
+    print(json.dumps(status))
+elif action == 'monitor':
+    singleton = (STATE / 'monitor.lock').open('a')
+    try:
+        fcntl.flock(singleton, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit(0)
+    while True:
+        started = time.monotonic()
+        try:
+            with Lock():
+                ensure_policy(current_gateway())
+                evaluate()
+        except Exception as error:
+            print(f'Guard error: {error}', flush=True)
+            try:
+                with Lock():
+                    close_gate('monitor_error')
+            except Exception:
+                pass  # The timed kernel lease expires without userspace help.
+        time.sleep(max(0.1, 5 - (time.monotonic() - started)))
+elif action in ('boot', 'ensure', 'resume'):
+    with Lock():
+        gateway = str(ipaddress.IPv4Address(sys.argv[2])) if len(sys.argv) > 2 else current_gateway()
+        if action == 'boot':
+            apply_policy(gateway)
+        else:
+            ensure_policy(gateway)
+        start_monitor()
+        if action != 'boot':
+            try:
+                status = evaluate(resume=True)
+            except Exception:
+                close_gate('preflight_error')
+                raise
+            print(json.dumps(status))
+            if not status['open']:
+                raise SystemExit(1)
+elif action == 'local-remote-policy':
+    if len(sys.argv) != 3 or sys.argv[2] not in ('on', 'off'):
+        raise SystemExit('Expected local-remote-policy on or off')
+    enabled = sys.argv[2] == 'on'
+    with Lock():
+        previous = read_status()
+        gateway = current_gateway()
+        if (STATE / 'gateway').read_text().strip() != gateway:
+            raise SystemExit('Initialize the workspace after a gateway change first')
+        result = call(['/usr/sbin/nft','-j','list','table','inet','claude_egress'])
+        if result.returncode:
+            raise SystemExit('Initialize the workspace guard first')
+        rules = json.loads(result.stdout).get('nftables', [])
+        changes = []
+        for item in rules:
+            rule = item.get('rule', {})
+            if rule.get('comment') == 'claude_remote_desktop_v1':
+                chain = rule.get('chain')
+                if chain not in ('input','output'):
+                    raise SystemExit('Unexpected desktop rule chain')
+                changes.append(f'delete rule inet claude_egress {chain} handle {int(rule["handle"])}')
+        if enabled:
+            remote_uid = pwd.getpwnam('xrdp').pw_uid
+            changes += [
+                f'add rule inet claude_egress input iifname "eth0" ip saddr {gateway} tcp dport 3390 accept comment "claude_remote_desktop_v1"',
+                f'add rule inet claude_egress output oifname "eth0" ip daddr {gateway} tcp sport 3390 ct direction reply ct state established accept comment "claude_remote_desktop_v1"',
+                f'insert rule inet claude_egress output ip daddr 127.0.0.1 tcp dport 59191 meta skuid != {remote_uid} reject comment "claude_remote_desktop_v1"']
+        # Change only the display rules; retain the kernel application lease and all other policy.
+        if changes:
+            nft('\n'.join(changes)+'\n')
+        flag = Path('/etc/claude-workspace/remote-desktop.enabled')
+        if enabled:
+            flag.touch(mode=0o644)
+        else:
+            flag.unlink(missing_ok=True)
+        (STATE/'feature-remote-desktop').write_text('yes' if enabled else 'no')
+        changed_at = time.time()
+        start_monitor()
+    # The normal monitor performs fresh fixed-exit probes; never manufacture or renew a lease here.
+    if previous.get('open'):
+        deadline = time.monotonic()+10
+        while time.monotonic()<deadline:
+            status = read_status()
+            if status.get('checked_at',0)>changed_at:
+                break
+            time.sleep(.1)
+        else:
+            # The monitor and its existing 12-second lease own fail-closed behavior.
+            # A display-operation deadline must not turn a transient wait into a manual close.
+            print(json.dumps({'open':False,'reason':'local_policy_verification_timeout','operation_failed':True}))
+            raise SystemExit(1)
+    else:
+        status = read_status()
+    print(json.dumps(status))
+elif action == 'remote-policy':
+    with Lock():
+        was_open = bool(read_status().get('open', False))
+        try:
+            gateway = current_gateway()
+        except (StopIteration, KeyError):
+            gateway = (STATE / 'gateway').read_text().strip()
+        ensure_policy(gateway)
+        start_monitor()
+        status = evaluate(resume=was_open)
+        print(json.dumps(status))
+elif action == 'close':
+    with Lock():
+        close_gate(sys.argv[2] if len(sys.argv) > 2 else 'manual_close')
+else:
+    raise SystemExit('Expected boot, ensure, resume, close, monitor or status.')

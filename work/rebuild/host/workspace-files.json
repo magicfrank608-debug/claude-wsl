@@ -1,0 +1,154 @@
+[
+  {
+    "path": "Admin-Terminal-WSL.cmd",
+    "sha256": "567d42fce0dfebcfa09dfc5176adc3eefc48c6ea481439a3a2cb041308c78a8c"
+  },
+  {
+    "path": "Browser-Claude-WSL.cmd",
+    "sha256": "2565ee284360a06d56bedc979e50d6140ef17f9097272957d9ba777262eb260b"
+  },
+  {
+    "path": "Codex-CLI-WSL.cmd",
+    "sha256": "807349b40a5964f1fba37a13679fd66c259b164648312bfb0ca6845a69d50128"
+  },
+  {
+    "path": "Cursor-Claude-WSL.cmd",
+    "sha256": "67cde693435bd0401f971a9dbf7f4a29a2257c6ce3292d88faed38112f6a0130"
+  },
+  {
+    "path": "Desktop-Claude-WSL.cmd",
+    "sha256": "5451628f2fd796554a04e9ff25e36550f3c18fae48e81c20c796978d97d5f9ed"
+  },
+  {
+    "path": "Desktop-Codex-WSL.cmd",
+    "sha256": "d671708e0e6977dc0cfa2e8d2d1eaabc3bf61744ba42e1592154365426e6e2f2"
+  },
+  {
+    "path": "Desktop-Cursor-WSL.cmd",
+    "sha256": "bc5e5370402acecc888e98f9b494c94dd21e8d5dc63ca2dd388cabab1376d6fb"
+  },
+  {
+    "path": "Files-Claude-WSL.cmd",
+    "sha256": "4a819649a907ecaf1b19d981aba5140773cccdff0ab0c7d9aac2fbeac1c90cb6"
+  },
+  {
+    "path": "Import-Files-to-WSL.cmd",
+    "sha256": "f50d21d00a1d829e290805e0718cce075c9f646cbc2179fd2292f91dd25d65ae"
+  },
+  {
+    "path": "Import-Folder-to-WSL.cmd",
+    "sha256": "7f2eef04cf0a97058b2843c0fa4c9e6b36a09a2b91c27e220bbf32e330795390"
+  },
+  {
+    "path": "Input-Method-Settings.cmd",
+    "sha256": "3a5b09d2667209a1f5cc57772c498567d08091c1966210dc8f908a1b6f80ae40"
+  },
+  {
+    "path": "Login-Claude-WSL.cmd",
+    "sha256": "30b4ee5e673c7d80b127775a6de513631496563b93f90af02f906ad2713a59fc"
+  },
+  {
+    "path": "Start-Claude-WSL.cmd",
+    "sha256": "f4fe2106c84622b5cf134afba60f8a6ea4627a8f27d4b45d47472b0eaf34ab58"
+  },
+  {
+    "path": "Start-Local-Desktop.cmd",
+    "sha256": "0fff6792e2d8f34510af4a32a4344b051a48c53bd625ce967fb647c4131fdd8f"
+  },
+  {
+    "path": "Start-Remote-Desktop.cmd",
+    "sha256": "c78791a2a5b017fe433421e299c6bb2d748eade7b9a84e4b63ca7fb24743f13c"
+  },
+  {
+    "path": "Status-Local-Desktop.cmd",
+    "sha256": "78875823118169b1c2314256955f90fa43d59de6eea858f1edb840434c39c917"
+  },
+  {
+    "path": "Status-Remote-Desktop.cmd",
+    "sha256": "4e97744ae8430afad0a666deef9511b6b25eb6af0eb0d0ad794cb58e24839ca0"
+  },
+  {
+    "path": "Stop-Claude-WSL.cmd",
+    "sha256": "4a2665e26b3d32bbe15ad3382f125de1dd27ff82cced346b631f981bd4f195e8"
+  },
+  {
+    "path": "Stop-Local-Desktop.cmd",
+    "sha256": "58782a7ed1984c6da3d7ad3994ef2f45d38c2197c634a198df276a94d73b6aaa"
+  },
+  {
+    "path": "Stop-Remote-Desktop.cmd",
+    "sha256": "731603f4643bf8dfe8caa8df632e885a68355e0295570351a6f5d4deddbf0b86"
+  },
+  {
+    "path": "Trial-Desktop-Claude-WSL.cmd",
+    "sha256": "47973c5b05c0cc8d8c43684024dd39a5b433e6219a08c76528634c80ba73e8dc"
+  },
+  {
+    "path": "Update-Apps-WSL.cmd",
+    "sha256": "00a2431c9a0f299e659c8e1e82656ad39c7ed304d50aa0f9d147f809976f3473"
+  },
+  {
+    "path": "Update-Desktop-Claude-WSL.cmd",
+    "sha256": "8ed2079d42b50511fba27efa315e61912538513efa5ba9cfdf802a9b32c7dc81"
+  },
+  {
+    "path": "View-Codex-Claude-Conversation.cmd",
+    "sha256": "df4fbb8c5b09a06248d3a5e19856d52a986c7097f081c842585eaad0702e09ce"
+  },
+  {
+    "path": "outputs/Clipboard-Bridge.cs",
+    "sha256": "5044327e7438798bdab36c46aa4661206b676e8085080bc6c6600d7bfeae760d"
+  },
+  {
+    "path": "outputs/Check-WSLg-Display.ps1",
+    "sha256": "291baf34bbb5cc55f63a1d07d06926e52c3e21128c28fe4ef4d3d25a38d3422d"
+  },
+  {
+    "path": "outputs/Clipboard-Bridge.ps1",
+    "sha256": "1f0598b296c1e52cdf49bf5a778c35d54eca61fd451f483fa701ede3251019e8"
+  },
+  {
+    "path": "outputs/Import-Files-to-WSL.ps1",
+    "sha256": "370b1ff67f2e67f48ed53c28f08c29b00a63d46dd6260459ff1d89aaf4013395"
+  },
+  {
+    "path": "outputs/Import-Folder-to-WSL.ps1",
+    "sha256": "efc148c1a9e69b06debc01b305fc55f45db16aa43a066c4f7920da3eb2899c28"
+  },
+  {
+    "path": "outputs/Start-Claude-WSL.ps1",
+    "sha256": "3c9953b93696e381376dafbd3be569326736436684fb9a5645d5766204f1fbbb"
+  },
+  {
+    "path": "outputs/Start-Codex-Desktop.ps1",
+    "sha256": "77c57039b6739d5ddd52e65f6a6ea5bd0dd25de975a42c01b76c585e76e83ec6"
+  },
+  {
+    "path": "outputs/Start-Cursor-Claude-WSL.ps1",
+    "sha256": "d1926f028c7d6b2e5c411746ae43b480b004ab25bf24faad9bd35e8f4b5cbcf2"
+  },
+  {
+    "path": "outputs/Start-Cursor-Linux-WSL.ps1",
+    "sha256": "88178c8e71be335511b12306a8ef4167e62953669e13788946f5dad37e1b1f88"
+  },
+  {
+    "path": "outputs/Start-Local-Desktop.ps1",
+    "sha256": "0aac3fec18cd57d83db7ffa0d01c6c1f8666b7e208bf5fbdfc68ae8edbb67036"
+  },
+  {
+    "path": "outputs/Start-Trial-Desktop.ps1",
+    "sha256": "6ce76bcc35be549c7e4358ef986527a235e1955f80a15be55975823a1624d095"
+  },
+  {
+    "path": "outputs/Start-WSL-Maintenance.ps1",
+    "sha256": "ca45c63ec32b6d8fe96dc03cd922da9a1ccc447d57d367149b34aaebe3a500ba"
+  },
+  {
+    "path": "runtime/distro/shortcut.ico",
+    "sha256": "e2fbbe078f5cecb21dafa968ce3b4012f6f8c99752aaedc1225100d6df21293b"
+  },
+  {
+    "path": "runtime/proxy/mihomo.exe",
+    "sha256": "3c107d54ef1b895e4980b53f517d52f3c1137101fa2637347c9ce343fc50d7b2"
+  }
+]

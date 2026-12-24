@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# 启动 computer-use-linux MCP，并在启动时从桌面会话里动态取 D-Bus 等环境变量，
+# 避免把 /tmp/dbus-XXXX 这种每次桌面重启都会变的地址写死在配置里。
+set -u
+
+BIN="${COMPUTER_USE_LINUX_BIN:-/home/claude/Documents/Codex/tools/computer-use-linux/0.7.35/computer-use-linux}"
+TARGET_DISPLAY="${COMPUTER_USE_LINUX_DISPLAY:-${CLAUDE_TRIAL_DISPLAY:-:90}}"
+
+# 在目标 DISPLAY 上找一个桌面进程，读它的环境变量（优先 xfce 会话里的常驻进程）
+find_desktop_pid() {
+  local name pid
+  for name in xfce4-session xfce4-panel xfwm4 xfdesktop xfconfd; do
+    for pid in $(pgrep -u "$(id -u)" -x "$name" 2>/dev/null); do
+      if tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qx "DISPLAY=$TARGET_DISPLAY"; then
+        echo "$pid"; return 0
+      fi
+    done
+  done
+  return 1
+}
+
+get_env() { tr '\0' '\n' < "/proc/$1/environ" 2>/dev/null | sed -n "s/^$2=//p" | head -1; }
+
+export DISPLAY="$TARGET_DISPLAY"
+export WAYLAND_DISPLAY=""
+export XDG_SESSION_TYPE="x11"
+export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-XFCE}"
+
+if pid=$(find_desktop_pid); then
+  for var in DBUS_SESSION_BUS_ADDRESS XAUTHORITY XDG_RUNTIME_DIR XDG_CURRENT_DESKTOP; do
+    val=$(get_env "$pid" "$var")
+    [ -n "$val" ] && export "$var=$val"
+  done
+else
+  echo "computer-use-linux-mcp: 没找到 DISPLAY=$TARGET_DISPLAY 上的桌面进程，沿用继承的环境变量" >&2
+fi
+
+exec "$BIN" "${@:-mcp}"

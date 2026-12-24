@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=ChatGPT
+Comment=ChatGPT by OpenAI
+GenericName=AI assistant
+Exec=/usr/local/bin/codex-desktop-isolated %U
+Icon=chatgpt
+Type=Application
+StartupNotify=true
+Categories=Utility;Development;
+MimeType=x-scheme-handler/codex;
+

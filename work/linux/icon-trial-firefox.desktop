@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Firefox
+Icon=/opt/firefox/browser/chrome/icons/default/default64.png
+Exec=/usr/local/bin/claude-trial-app browser
+Terminal=false

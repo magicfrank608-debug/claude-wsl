@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+if [[ "$EUID" == 0 || "$(readlink /proc/self/ns/net)" != "$(cat /run/claude-workspace/netns-id)" ]]; then
+    printf 'Use the isolated workspace launcher.\n' >&2
+    exit 1
+fi
+case "${1:-}" in
+    files) exec thunar "$HOME/Downloads" ;;
+    terminal) exec xfce4-terminal --disable-server --working-directory="$HOME/projects" --command=/usr/local/libexec/claude-trial-shell ;;
+    browser) exec /opt/firefox/firefox --profile "$HOME/.mozilla/claude-workspace" --new-window about:blank ;;
+    codex-desktop) exec /usr/local/bin/codex-desktop-isolated ;;
+    codex-cli) exec xfce4-terminal --disable-server --working-directory="$HOME/projects" --command=/home/claude/.local/bin/codex ;;
+    claude)
+        if [[ "${CLAUDE_LOCAL_DESKTOP:-}" == 1 ]]; then exec /usr/local/bin/claude-desktop; fi
+        export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/claude-workspace/input-method/bus
+        export XDG_RUNTIME_DIR=/run/claude-workspace/input-method
+        DISPLAY=:0 /usr/local/bin/claude-input-method
+        exec /usr/lib/claude-desktop/claude-desktop --ozone-platform=x11 --proxy-server=http://127.0.0.1:3128 '--proxy-bypass-list=localhost;127.0.0.1;[::1]'
+        ;;
+    *) printf 'Unknown desktop action.\n' >&2; exit 1 ;;
+esac

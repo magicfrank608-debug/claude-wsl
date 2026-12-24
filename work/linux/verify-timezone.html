@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Isolated Firefox Timezone Check</title>
+<style>
+  body { margin: 40px; font: 18px monospace; color: #222; background: #fff; }
+  h1 { font: bold 24px sans-serif; }
+  pre { white-space: pre-wrap; line-height: 1.6; }
+</style>
+<h1>Isolated Firefox Timezone Check</h1>
+<pre id="result">Checking...</pre>
+<script>
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const result = {
+    passed: zone === 'America/Los_Angeles',
+    timeZone: zone,
+    utcOffsetMinutes: -new Date().getTimezoneOffset(),
+    localTime: new Date().toString(),
+    language: navigator.language,
+    languages: navigator.languages,
+    platform: navigator.platform,
+    userAgent: navigator.userAgent
+  };
+  document.getElementById('result').textContent = JSON.stringify(result, null, 2);
+</script>
+</html>

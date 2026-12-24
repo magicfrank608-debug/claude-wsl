@@ -1,0 +1,28 @@
+#!/bin/bash
+set -euo pipefail
+if [[ "$EUID" == 0 || "$(readlink /proc/self/ns/net)" != "$(cat /run/claude-workspace/netns-id)" ]]; then
+    printf 'Use Desktop-Codex-WSL.cmd to open the isolated application.\n' >&2
+    exit 1
+fi
+for argument in "$@"; do
+    case "$argument" in
+        codex://*|file://*|/*) ;;
+        *) printf 'Only application links and local file paths are accepted.\n' >&2; exit 1 ;;
+    esac
+done
+trial_display=${CLAUDE_TRIAL_DISPLAY:-}
+source /etc/claude-workspace/profile.sh
+if /usr/bin/python3 /usr/local/libexec/claude-local-desktop.py app-check; then
+    exec /usr/bin/python3 /usr/local/libexec/claude-local-desktop.py app-exec codex "$@"
+else
+    local_target_status=$?
+    if [[ "$local_target_status" != 20 ]]; then exit "$local_target_status"; fi
+fi
+if [[ "$trial_display" =~ ^:[0-9]+$ ]]; then export DISPLAY="$trial_display"; fi
+export GDK_BACKEND=x11
+export XDG_RUNTIME_DIR=/run/claude-workspace/input-method
+export ELECTRON_OZONE_PLATFORM_HINT=x11
+unset WAYLAND_DISPLAY
+/usr/local/bin/claude-input-method
+exec /usr/bin/chatgpt --ozone-platform=x11 --proxy-server=http://127.0.0.1:3128 \
+    '--proxy-bypass-list=localhost;127.0.0.1;[::1]' "$@"

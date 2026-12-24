@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Cursor Linux URL Handler
+Exec=/usr/local/bin/cursor-desktop-isolated --open-url %U
+Icon=co.anysphere.cursor
+Type=Application
+NoDisplay=true
+Terminal=false
+MimeType=x-scheme-handler/cursor;

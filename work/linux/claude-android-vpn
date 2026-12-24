@@ -1,0 +1,51 @@
+#!/bin/bash
+set -euo pipefail
+[[ "$EUID" == 0 ]] || exit 1
+state=/run/claude-workspace
+gateway=$(ip -j route | python3 -c 'import json,sys; print(next(x["gateway"] for x in json.load(sys.stdin) if x.get("dst")=="default"))')
+[[ -e /etc/claude-workspace/android-vpn/server.conf ]] || { echo 'VPN keys are not configured' >&2; exit 1; }
+if ! ip link show ca-wg >/dev/null 2>&1; then ip link add ca-wg type wireguard; fi
+wg setconf ca-wg /etc/claude-workspace/android-vpn/server.conf
+ip address replace 10.77.0.1/24 dev ca-wg
+ip link set ca-wg mtu 1280 up
+if ! nft list table inet claude_egress | grep -q 'claude_android_vpn_v1'; then
+    nft -f - <<RULES
+insert rule inet claude_egress input iifname "eth0" ip saddr $gateway udp dport 51820 accept comment "claude_android_vpn_v1"
+insert rule inet claude_egress output oifname "eth0" ip daddr $gateway udp sport 51820 ct direction reply ct state established accept comment "claude_android_vpn_v1"
+insert rule inet claude_egress input iifname "ca-wg" ip saddr 10.77.0.2 tcp dport { 53, 12345 } accept comment "claude_android_vpn_v1"
+insert rule inet claude_egress input iifname "ca-wg" ip saddr 10.77.0.2 udp dport 53 accept comment "claude_android_vpn_v1"
+insert rule inet claude_egress output oifname "ca-wg" ip daddr 10.77.0.2 tcp sport { 53, 12345 } ct direction reply ct state established accept comment "claude_android_vpn_v1"
+insert rule inet claude_egress output oifname "ca-wg" ip daddr 10.77.0.2 udp sport 53 ct direction reply ct state established accept comment "claude_android_vpn_v1"
+RULES
+fi
+if ! nft list table inet claude_android_nat >/dev/null 2>&1; then
+    nft -f - <<'RULES'
+table inet claude_android_nat {
+ chain prerouting {
+  type nat hook prerouting priority dstnat; policy accept;
+  iifname "ca-wg" ip daddr 10.77.0.1 tcp dport 53 return
+  iifname "ca-wg" ip saddr 10.77.0.2 meta l4proto tcp redirect to :12345
+ }
+}
+RULES
+fi
+install -d -m 0700 -o claude -g claude "$state/android-vpn"
+cat >"$state/android-vpn/redsocks.conf" <<CONF
+base { log_debug = off; log_info = off; log = "stderr"; daemon = off; redirector = iptables; }
+redsocks { local_ip = 0.0.0.0; local_port = 12345; ip = $gateway; port = 17897; type = http-connect; }
+CONF
+chown claude:claude "$state/android-vpn/redsocks.conf"
+chmod 0600 "$state/android-vpn/redsocks.conf"
+alive=false
+if [[ -r "$state/android-vpn/redsocks.pid" ]]; then
+    pid=$(cat "$state/android-vpn/redsocks.pid")
+    if [[ "$pid" =~ ^[0-9]+$ && -r "/proc/$pid/cmdline" ]] && grep -azq 'android-vpn/redsocks.conf' "/proc/$pid/cmdline"; then alive=true; fi
+fi
+if [[ "$alive" == false ]]; then
+    nohup setsid setpriv --reuid=claude --regid=claude --init-groups --no-new-privs \
+        --bounding-set=-all --inh-caps=-all --ambient-caps=-all \
+        /usr/sbin/redsocks -c "$state/android-vpn/redsocks.conf" \
+        >"$state/android-vpn/redsocks.log" 2>&1 </dev/null &
+    printf '%s\n' "$!" >"$state/android-vpn/redsocks.pid"
+fi
+/usr/local/sbin/claude-android-bridge

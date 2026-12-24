@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Workspace Firefox
+Exec=/usr/local/bin/claude-browser %U
+TryExec=/usr/local/bin/claude-browser
+Icon=firefox
+Terminal=false
+StartupNotify=false
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+Categories=Network;WebBrowser;

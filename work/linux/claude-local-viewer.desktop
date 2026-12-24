@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Workspace File Viewer
+Exec=/usr/local/bin/claude-open-file %U
+TryExec=/usr/local/bin/claude-open-file
+Icon=document-open
+Terminal=false
+StartupNotify=false
+MimeType=application/pdf;image/png;image/jpeg;image/gif;image/webp;image/bmp;image/tiff;image/svg+xml;text/plain;text/markdown;text/x-python;text/x-shellscript;application/json;application/xml;audio/mpeg;audio/mp4;audio/flac;audio/ogg;audio/x-wav;video/mp4;video/webm;video/x-matroska;
+Categories=Utility;Viewer;

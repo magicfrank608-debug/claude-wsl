@@ -1,0 +1,12 @@
+Host Claude-WSL-Isolated claude-wsl-isolated
+    HostName claude-wsl-isolated
+    User claude
+    Port 2222
+    IdentityFile ~/.ssh/id_ed25519_claude_wsl_cursor
+    IdentitiesOnly yes
+    UserKnownHostsFile ~/.ssh/known_hosts_claude_wsl_cursor
+    StrictHostKeyChecking yes
+    HostKeyAlias claude-wsl-isolated
+    ProxyCommand C:/Windows/System32/wsl.exe -d Claude-WSL -u root --exec /usr/local/sbin/cursor-isolated-bridge
+    ServerAliveInterval 15
+    ServerAliveCountMax 3

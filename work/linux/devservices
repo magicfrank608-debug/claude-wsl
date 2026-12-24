@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Start/stop the user-space MySQL, Redis, and MinIO used by my_community.
+# Usage: devservices start|stop|status
+set -u
+L="$HOME/.local"
+export LD_LIBRARY_PATH="$L/opt/pkgroot/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+[ -f "$L/etc/devservices.env" ] && . "$L/etc/devservices.env"
+
+up() { timeout 1 bash -c "</dev/tcp/127.0.0.1/$1" 2>/dev/null; }
+
+start() {
+  if up 3306; then echo "mysql already running"; else
+    nohup "$L/opt/mysql/bin/mysqld" --defaults-file="$L/etc/my.cnf" >/dev/null 2>&1 &
+    echo "mysql starting"; fi
+  if up 6379; then echo "redis already running"; else
+    mkdir -p "$L/var/redis"
+    "$L/opt/pkgroot/usr/bin/redis-server" --bind 127.0.0.1 --port 6379 --daemonize yes \
+      --dir "$L/var/redis" --logfile "$L/var/redis/redis.log" --pidfile "$L/var/redis/redis.pid"
+    echo "redis starting"; fi
+  if [ -x "$L/opt/minio/minio" ]; then
+    if up 9000; then echo "minio already running"; else
+      mkdir -p "$L/var/minio/data"
+      MINIO_ROOT_USER="$MINIO_ACCESS_KEY" MINIO_ROOT_PASSWORD="$MINIO_SECRET_KEY" \
+        nohup "$L/opt/minio/minio" server "$L/var/minio/data" --address 127.0.0.1:9000 \
+        --console-address 127.0.0.1:9001 >"$L/var/minio/minio.log" 2>&1 &
+      echo "minio starting"; fi
+  fi
+}
+
+stop() {
+  [ -f "$L/var/mysql/mysqld.pid" ] && kill "$(cat "$L/var/mysql/mysqld.pid")" 2>/dev/null && echo "mysql stopping"
+  [ -f "$L/var/redis/redis.pid" ] && kill "$(cat "$L/var/redis/redis.pid")" 2>/dev/null && echo "redis stopping"
+  pkill -u "$(id -u)" -f "$L/opt/minio/minio server" && echo "minio stopping"
+  true
+}
+
+status() {
+  for s in mysql:3306 redis:6379 minio:9000; do
+    up "${s#*:}" && echo "${s%%:*} up (${s#*:})" || echo "${s%%:*} down (${s#*:})"
+  done
+}
+
+# Called from ~/.bashrc when a terminal opens (WSL here has no systemd): start whatever is down.
+# The lock keeps several terminals opened together from racing; it is held until ports are up.
+autostart() {
+  mkdir -p "$L/var"
+  exec 9>"$L/var/devservices.lock"
+  flock -n 9 || return 0
+  status | grep -q down || return 0
+  echo "== $(date '+%F %T') autostart"
+  start 9>&-   # children must not inherit the lock fd, or they would hold it forever
+  for _ in $(seq 1 30); do status | grep -q down || break; sleep 1; done
+  status
+}
+
+case "${1:-status}" in
+  start) start ;; stop) stop ;; status) status ;;
+  autostart) autostart >>"$L/var/devservices-autostart.log" 2>&1 ;;
+  *) echo "usage: devservices start|stop|status|autostart"; exit 1 ;;
+esac

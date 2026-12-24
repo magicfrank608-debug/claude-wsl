@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Claude (Isolated WSL)
+Comment=Claude inside the protected Claude-WSL workspace
+Exec=/usr/local/bin/claude-desktop %U
+Icon=claude-desktop
+Type=Application
+Terminal=false
+StartupNotify=false
+StartupWMClass=com.anthropic.Claude
+Categories=Utility;Development;
+MimeType=x-scheme-handler/claude;

@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+[[ "$EUID" == 0 && "$(readlink /proc/self/ns/net)" == "$(cat /run/claude-workspace/netns-id)" ]] || exit 1
+source /etc/claude-workspace/profile.sh
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
+apt-get -o Acquire::http::Proxy=http://127.0.0.1:3128 \
+    -o Acquire::https::Proxy=http://127.0.0.1:3128 \
+    -o Acquire::Retries=2 --no-install-recommends --no-remove install -y \
+    /home/claude/Downloads/openai-setup/chatgpt_amd64.deb
+apt-mark hold chatgpt
+dpkg-query -W -f='${Package} ${Version}\n' chatgpt

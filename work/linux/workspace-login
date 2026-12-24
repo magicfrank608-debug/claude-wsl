@@ -1,0 +1,8 @@
+#!/bin/bash
+set -euo pipefail
+if [[ ! -r /run/claude-workspace/netns-id ]] ||
+   [[ "$(readlink /proc/self/ns/net)" != "$(cat /run/claude-workspace/netns-id)" ]]; then
+    printf 'Open this environment with Start-Claude-WSL.cmd.\n' >&2
+    exit 1
+fi
+exec /bin/bash --login "$@"

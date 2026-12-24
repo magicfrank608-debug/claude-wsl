@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=文件与下载
+Icon=/usr/share/icons/Humanity/apps/48/system-file-manager.svg
+Exec=/usr/local/bin/claude-trial-app files
+Terminal=false

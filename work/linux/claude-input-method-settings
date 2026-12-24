@@ -1,0 +1,7 @@
+#!/bin/bash
+set -euo pipefail
+/usr/local/bin/claude-input-method
+export QT_QPA_PLATFORM=xcb
+export XDG_RUNTIME_DIR=/run/claude-workspace/input-method
+unset WAYLAND_DISPLAY
+exec /usr/bin/fcitx5-config-qt "$@"

@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+[[ "$EUID" == 0 ]] || exit 1
+source /etc/claude-workspace/profile.sh
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends \
+    xserver-xephyr xfce4-session xfwm4 xfce4-panel xfdesktop4 \
+    xfce4-settings xfce4-appfinder xfce4-terminal xauth dbus-x11
+dpkg-query -W xserver-xephyr xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings xfce4-terminal

@@ -1,0 +1,107 @@
+[
+  {
+    "source": "Initialize-ProxyInputs.ps1",
+    "path": "Initialize-ProxyInputs.ps1",
+    "sha256": "0bc3233efa2153b68941a66b89b61207da7383ab30a09c7062256d5d8f1a9793"
+  },
+  {
+    "source": "Install-DesktopTasks.ps1",
+    "path": "Install-DesktopTasks.ps1",
+    "sha256": "3fa09d83235db4437d4a49cae33b0127f7eafe01317d8ca8d031ac10d56a6905"
+  },
+  {
+    "source": "profile/.wslconfig.example",
+    "path": "profile/.wslconfig.example",
+    "sha256": "30edc7f7f614162f4f9fe09e357bb3f2abd24dbd627f77a7fde2b5feea4e4d4d"
+  },
+  {
+    "source": "profile/.wslgconfig.example",
+    "path": "profile/.wslgconfig.example",
+    "sha256": "7b5950be70b0825c79350d8ea2ad33bb8e4edcebea26d47fa52267f6255a1941"
+  },
+  {
+    "source": "profile/ssh_config_claude_wsl",
+    "path": "profile/ssh_config_claude_wsl",
+    "sha256": "9fc421102982dd9d26a307f8423e6d04b899f19ae1f47ea03274923ca4ec2f26"
+  },
+  {
+    "source": "programdata/ClaudeWslDesktop/Common-Desktop.ps1",
+    "path": "programdata/ClaudeWslDesktop/Common-Desktop.ps1",
+    "sha256": "909ea8812ec530147155bfaddb7798861448375d09bebe050ebf4a160244ef74"
+  },
+  {
+    "source": "programdata/ClaudeWslDesktop/Manage-Desktop.ps1",
+    "path": "programdata/ClaudeWslDesktop/Manage-Desktop.ps1",
+    "sha256": "41718a3c082548d8ce5bba8c044cb89f4efb6065b9c81f92900ffc77dd75e195"
+  },
+  {
+    "source": "programdata/ClaudeWslDesktop/Network-Desktop.ps1",
+    "path": "programdata/ClaudeWslDesktop/Network-Desktop.ps1",
+    "sha256": "209dba8348b9478e1e6726e0e4f0148a601ebf012ddfb82c65ae05a0a7851ea6"
+  },
+  {
+    "source": "programdata/ClaudeWslDesktop/Prepare-Desktop.ps1",
+    "path": "programdata/ClaudeWslDesktop/Prepare-Desktop.ps1",
+    "sha256": "9094718e0b980cd33db1533156a1557486bf45419e0923ad13d06f572d970487"
+  },
+  {
+    "source": "programdata/ClaudeWslRemote/Activate-Network.ps1",
+    "path": "programdata/ClaudeWslRemote/Activate-Network.ps1",
+    "sha256": "63ef2613a5b360a4f11afa9819f0c4aebc22ead8c10f45aea9f7e8ce0537bb09"
+  },
+  {
+    "source": "programdata/ClaudeWslRemote/Bridge.cmd",
+    "path": "programdata/ClaudeWslRemote/Bridge.cmd",
+    "sha256": "548bfe5f6dac395b8ffc5fd4cd77d6fab21ea41f37078b0cd5f15c1a63aae7cc"
+  },
+  {
+    "source": "programdata/ClaudeWslRemote/Common.ps1",
+    "path": "programdata/ClaudeWslRemote/Common.ps1",
+    "sha256": "51b0425e0c2134ca3ad0fb5119a158281b832abeb8256f072719a8be983c0724"
+  },
+  {
+    "source": "programdata/ClaudeWslRemote/Initialize-Workspace.ps1",
+    "path": "programdata/ClaudeWslRemote/Initialize-Workspace.ps1",
+    "sha256": "f37be6b7aef9a4cf0d414700a17346aa63cf3665849989aabf238f0a861a8573"
+  },
+  {
+    "source": "programdata/ClaudeWslRemote/Install-Host.ps1",
+    "path": "programdata/ClaudeWslRemote/Install-Host.ps1",
+    "sha256": "7ae4a72a83b749c9d3801b481872bdb32bfe2b9dfbd0b129722878991dbbcf95"
+  },
+  {
+    "source": "programdata/ClaudeWslRemote/Manage-Remote.ps1",
+    "path": "programdata/ClaudeWslRemote/Manage-Remote.ps1",
+    "sha256": "c738650bc2441f0e233ebe1b8d559d03c0e81bcc45ed232376fff247fb61bf50"
+  },
+  {
+    "source": "programdata/ClaudeWslRemote/Prepare-Bridge.ps1",
+    "path": "programdata/ClaudeWslRemote/Prepare-Bridge.ps1",
+    "sha256": "10e14386f9c83c4710188b146b9a63af5c388b8a83eaa27af9904ba51a4ff171"
+  },
+  {
+    "source": "programdata/ClaudeWslRemote/Setup-Client.ps1",
+    "path": "programdata/ClaudeWslRemote/Setup-Client.ps1",
+    "sha256": "a5b35025206ade4cedd5f07f41404d8cbfd85bfa733e74c301d17481692762e8"
+  },
+  {
+    "source": "templates/prepare-proxy.cjs",
+    "path": "workspace/runtime/prepare-proxy.cjs",
+    "sha256": "b7348c4cd34c825d23947a02c03e59762807309d251b4b1d308aae28b8682e86"
+  },
+  {
+    "source": "templates/Resume-Codex-Claude-Conversation.ps1",
+    "path": "workspace/outputs/Resume-Codex-Claude-Conversation.ps1",
+    "sha256": "3ff31e345faa9e282a7da7e4a2578c6b6b1d0eaa9881da875e62589b5b1cd8e3"
+  },
+  {
+    "source": "templates/WSL-Desktop.rdp.in",
+    "path": "templates/WSL-Desktop.rdp.in",
+    "sha256": "c08cea1a7065487903ff1f8f7a03ccf1616035f359c78c3cb6719dc0c3e6f13d"
+  },
+  {
+    "source": "README.md",
+    "path": "README.md",
+    "sha256": "a67b2467e7f4e4a2053ea9feb5cd952b5108e899e74a7886d0f4c8aebfb487b4"
+  }
+]

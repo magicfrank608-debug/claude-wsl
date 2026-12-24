@@ -1,0 +1,117 @@
+#!/usr/bin/python3
+import os, sys
+if sys.argv[1:] == ['--local']:
+    os.execv('/usr/bin/python3', ['/usr/bin/python3', '/usr/local/libexec/claude-local-desktop.py', 'session'])
+"""One persistent XFCE screen, inside the existing claude-work sandbox."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import secrets
+import signal
+import socket
+import subprocess
+import time
+
+os.umask(0o077)
+base = Path('/run/claude-workspace')
+if os.geteuid() == 0 or os.readlink('/proc/self/ns/net') != (base / 'netns-id').read_text().strip():
+    raise SystemExit('Use the remote desktop Windows launcher.')
+state = Path.home() / '.local/state/claude-remote-desktop'
+state.mkdir(parents=True, exist_ok=True, mode=0o700)
+lock = (base / 'input-method/desktop-mode.lock').open('a')
+try:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    raise SystemExit('A remote or Trial Desktop is already running. Save and close it first.')
+runtime = base / 'input-method/remote-desktop'
+runtime.mkdir(exist_ok=True, mode=0o700)
+config = Path.home() / '.config/claude-remote-desktop'
+config.mkdir(exist_ok=True, mode=0o700)
+trial_config = Path.home() / '.config/claude-trial-desktop'
+if not (config / 'xfce4').exists() and trial_config.exists():
+    import shutil
+    if (trial_config / 'xfce4').exists():
+        shutil.copytree(trial_config / 'xfce4', config / 'xfce4', dirs_exist_ok=True)
+    if (trial_config / 'user-dirs.dirs').exists():
+        shutil.copy2(trial_config / 'user-dirs.dirs', config / 'user-dirs.dirs')
+for app in ['Claude', 'Codex']:
+    if (trial_config / app).exists() and not (config / app).exists():
+        (config / app).symlink_to(trial_config / app, target_is_directory=True)
+channels = config / 'xfce4/xfconf/xfce-perchannel-xml'
+channels.mkdir(parents=True, exist_ok=True)
+(channels / 'xfwm4.xml').write_text('<?xml version="1.0"?><channel name="xfwm4" version="1.0"><property name="general" type="empty"><property name="use_compositing" type="bool" value="false"/></property></channel>')
+display = ':91'
+authority = runtime / 'Xauthority'
+authority.touch(mode=0o600, exist_ok=True)
+subprocess.run(['xauth', '-f', str(authority), 'add', display, '.', secrets.token_hex(16)], check=True, stdout=subprocess.DEVNULL)
+sock = state / 'desktop.sock'
+if sock.exists():
+    old=state/'session.json'
+    if old.exists():
+        try:
+            old_pid=int(json.loads(old.read_text())['xvnc_pid'])
+            if b'Xtigervnc\x00:91\x00' in Path(f'/proc/{old_pid}/cmdline').read_bytes():
+                raise SystemExit('An existing remote X server remains; inspect before restarting.')
+        except (FileNotFoundError,KeyError,ValueError):
+            pass
+    sock.unlink()
+env = os.environ.copy()
+env.update(DISPLAY=display, XAUTHORITY=str(authority), XDG_RUNTIME_DIR=str(runtime),
+           XDG_CONFIG_HOME=str(config), XDG_CURRENT_DESKTOP='XFCE', XDG_SESSION_TYPE='x11',
+           GDK_BACKEND='x11', QT_QPA_PLATFORM='xcb')
+for name in ['WAYLAND_DISPLAY', 'SESSION_MANAGER', 'DBUS_SESSION_BUS_ADDRESS']:
+    env.pop(name, None)
+children = []
+def stop(signum, frame):
+    raise KeyboardInterrupt()
+signal.signal(signal.SIGTERM, stop)
+signal.signal(signal.SIGINT, stop)
+try:
+    log = (state / 'desktop.log').open('a')
+    server = subprocess.Popen(['/usr/bin/Xtigervnc', display, '-geometry', '1920x1080', '-depth', '24',
+        '-rfbport', '-1', '-rfbunixpath', str(sock), '-rfbunixmode', '0600',
+        '-SecurityTypes', 'None', '-nolisten', 'tcp', '-auth', str(authority),
+        '-desktop', 'Claude-WSL Remote Desktop', '-MaxDisconnectionTime', '0',
+        '-MaxIdleTime', '0', '-MaxConnectionTime', '0', '-AcceptCutText=0', '-SendCutText=0', '-SetPrimary=0'],
+        env=env, stdout=log, stderr=log, start_new_session=True)
+    children.append(server)
+    for _ in range(100):
+        if server.poll() is not None:
+            raise RuntimeError('Xvnc failed; see desktop.log')
+        if sock.is_socket():
+            break
+        time.sleep(.1)
+    else:
+        raise RuntimeError('Xvnc socket did not become ready')
+    session = subprocess.Popen(['/usr/bin/dbus-run-session', '--', '/usr/local/libexec/claude-trial-session'],
+        env=env, stdout=log, stderr=log, start_new_session=True)
+    children.append(session)
+    (state / 'session.json').write_text(json.dumps({'supervisor_pid': os.getpid(), 'xvnc_pid': server.pid,
+        'session_pid': session.pid, 'display': display, 'socket': str(sock), 'started_at': time.time()}))
+    while server.poll() is None and session.poll() is None:
+        time.sleep(1)
+finally:
+    for child in reversed(children):
+        if child.poll() is None:
+            try:
+                os.killpg(child.pid, signal.SIGTERM)
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(child.pid, signal.SIGKILL)
+                child.wait()
+            except ProcessLookupError:
+                pass
+    # D-Bus-activated helpers may have left their original process group.
+    # Match this screen's private runtime tag and UID, never the shared netns alone.
+    tag=('XDG_RUNTIME_DIR='+str(runtime)).encode()
+    for proc in Path('/proc').iterdir():
+        if not proc.name.isdecimal() or int(proc.name)==os.getpid():
+            continue
+        try:
+            if proc.stat().st_uid==os.getuid() and tag in (proc/'environ').read_bytes().split(b'\0'):
+                os.kill(int(proc.name),signal.SIGTERM)
+        except (OSError,ProcessLookupError):
+            pass
+    if sock.exists():
+        sock.unlink()

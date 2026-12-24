@@ -1,0 +1,315 @@
+#!/usr/bin/python3 -I
+"""Back up and restore Cursor extensions.
+
+  cursor-ext-backup                     take a snapshot
+  cursor-ext-backup check               report missing files, removal marks, backup age
+  cursor-ext-backup list                show snapshots
+  cursor-ext-backup restore [-n] [--all] [SNAPSHOT]
+      -n     show the plan only
+      --all  also bring back extensions no longer in the lists
+
+Exit codes: 0 ok, 1 check found problems, 2 refused, 3 some extensions unrecoverable.
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+EXT = Path(os.environ.get("CURSOR_EXT_DIR", HOME / ".cursor/extensions"))
+USER_DATA = Path(os.environ.get("CURSOR_USER_DATA", HOME / ".config/Cursor-WSLg"))
+ROOT = Path(os.environ.get("CURSOR_EXT_BACKUP_ROOT", HOME / ".local/share/cursor-ext-backup"))
+SNAPSHOTS = ROOT / "snapshots"
+OBSOLETE = EXT / ".obsolete"
+KEEP = 3
+
+
+def list_paths():
+    paths = {"default": EXT / "extensions.json"}
+    for path in sorted((USER_DATA / "User/profiles").glob("*/extensions.json")):
+        paths[path.parent.name] = path
+    return paths
+
+
+def load(path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+
+
+def write_json(path, data):
+    temporary = Path(f"{path}.tmp-{os.getpid()}")
+    temporary.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    temporary.replace(path)
+
+
+def folder_of(entry):
+    if entry.get("relativeLocation"):
+        return entry["relativeLocation"]
+    location = entry.get("location")
+    return Path(location["path"] if isinstance(location, dict) else location).name
+
+
+def ext_id(entry):
+    return entry["identifier"]["id"].lower()
+
+
+def healthy(entry, base=EXT):
+    return (base / folder_of(entry) / "package.json").is_file()
+
+
+def marks():
+    try:
+        return json.loads(OBSOLETE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+def fresh_name(parent):
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    name, n = stamp, 1
+    while (parent / name).exists():
+        name, n = f"{stamp}-{n}", n + 1
+    return name
+
+
+def snapshots():
+    if not SNAPSHOTS.is_dir():
+        return []
+    return sorted(p for p in SNAPSHOTS.iterdir() if p.is_dir() and not p.name.startswith("."))
+
+
+def missing_entries():
+    return [(name, entry) for name, path in list_paths().items() for entry in load(path) if not healthy(entry)]
+
+
+def listed_folders():
+    return {folder_of(entry).lower() for path in list_paths().values() for entry in load(path)}
+
+
+def marked_and_listed():
+    listed = listed_folders()
+    return sorted(key for key in marks() if key.lower() in listed)
+
+
+def cursor_running():
+    return subprocess.run(["pgrep", "-f", "^/usr/share/cursor/cursor --user-data-dir"],
+                          stdout=subprocess.DEVNULL).returncode == 0
+
+
+def cmd_backup(_):
+    missing = missing_entries()
+    if missing:
+        print(f"REFUSED: {len(missing)} listed extensions have no files, so this is not a good state to back up.")
+        for name, entry in missing[:10]:
+            print(f"  [{name}] {folder_of(entry)}")
+        print("Existing snapshots were left alone. Run: cursor-ext-backup restore -n")
+        return 2
+
+    doomed = marked_and_listed()
+    if doomed:
+        print(f"WARNING: {len(doomed)} installed extensions are marked for removal; Cursor deletes them on its next start.")
+        print("Do not restart Cursor. Run: cursor-ext-backup restore")
+
+    SNAPSHOTS.mkdir(parents=True, exist_ok=True)
+    os.chmod(ROOT, 0o700)
+    stamp = fresh_name(SNAPSHOTS)
+    temporary = SNAPSHOTS / f".tmp-{stamp}"
+    existing = snapshots()
+    previous = existing[-1] / "extensions" if existing else None
+    copied = linked = 0
+
+    def link_or_copy(source, target):
+        nonlocal copied, linked
+        if previous:
+            old = previous / Path(source).relative_to(EXT)
+            try:
+                a, b = os.stat(source), os.stat(old)
+                if a.st_size == b.st_size and a.st_mtime_ns == b.st_mtime_ns:
+                    os.link(old, target)
+                    linked += 1
+                    return target
+            except OSError:
+                pass
+        copied += 1
+        return shutil.copy2(source, target)
+
+    try:
+        for item in sorted(EXT.iterdir()):
+            if item.is_dir() and not item.name.startswith("."):
+                shutil.copytree(item, temporary / "extensions" / item.name, symlinks=True, copy_function=link_or_copy)
+        (temporary / "lists").mkdir(parents=True)
+        for name, path in list_paths().items():
+            shutil.copy2(path, temporary / "lists" / f"{name}.json")
+        for snapshot_list in (temporary / "lists").glob("*.json"):
+            for entry in load(snapshot_list):
+                if not healthy(entry, temporary / "extensions"):
+                    raise RuntimeError(f"{folder_of(entry)} changed during the copy; try again")
+    except Exception as error:
+        shutil.rmtree(temporary, ignore_errors=True)
+        print(f"FAILED, nothing kept: {error}")
+        return 2
+
+    final = SNAPSHOTS / stamp
+    temporary.rename(final)
+    for old in snapshots()[:-KEEP]:
+        shutil.rmtree(old)
+    count = sum(1 for p in (final / "extensions").iterdir())
+    print(f"Snapshot {stamp}: {count} extensions, {copied} files copied, {linked} shared with the previous snapshot.")
+    print(f"Location: {final}")
+    return 0
+
+
+def cmd_check(_):
+    missing = missing_entries()
+    doomed = marked_and_listed()
+    for name, entry in missing:
+        print(f"MISSING  [{name}] {folder_of(entry)}")
+    for key in doomed:
+        print(f"MARKED   {key} (deleted on next Cursor start)")
+    existing = snapshots()
+    if not existing:
+        print("BACKUP   none yet")
+    else:
+        have = {p.name.lower() for p in (existing[-1] / "extensions").iterdir()}
+        stale = sorted(listed_folders() - have)
+        print(f"BACKUP   latest {existing[-1].name}, {len(stale)} installed extensions not in it")
+        for folder in stale:
+            print(f"  not backed up: {folder}")
+    print(f"RESULT   {'problems found, run: cursor-ext-backup restore -n' if missing or doomed else 'ok'}")
+    return 1 if missing or doomed else 0
+
+
+def cmd_list(_):
+    for snapshot in snapshots():
+        count = sum(1 for _ in (snapshot / "extensions").iterdir())
+        print(f"{snapshot.name}  {count} extensions")
+    return 0
+
+
+def cmd_restore(args):
+    existing = snapshots()
+    if not existing:
+        print("No snapshots to restore from.")
+        return 2
+    snapshot = SNAPSHOTS / args.snapshot if args.snapshot else existing[-1]
+    if not snapshot.is_dir():
+        print(f"No such snapshot: {snapshot.name}")
+        return 2
+    source = snapshot / "extensions"
+    paths = list_paths()
+    to_copy, new_lists, unrecoverable = set(), {}, []
+
+    for snapshot_list in sorted((snapshot / "lists").glob("*.json")):
+        name = snapshot_list.stem
+        if name != "default" and name not in paths:
+            paths[name] = USER_DATA / "User/profiles" / name / "extensions.json"
+        current = load(paths[name])
+        saved = {ext_id(e): e for e in load(snapshot_list)}
+        result, seen, changed = [], set(), False
+        for entry in current:
+            seen.add(ext_id(entry))
+            if healthy(entry):
+                result.append(entry)
+                continue
+            backup = saved.get(ext_id(entry))
+            if backup and healthy(backup, source):
+                to_copy.add(folder_of(backup))
+                result.append(backup)
+                changed = True
+            else:
+                unrecoverable.append((name, folder_of(entry)))
+                result.append(entry)
+        if args.all:
+            for key, backup in saved.items():
+                if key not in seen and healthy(backup, source):
+                    if not healthy(backup):
+                        to_copy.add(folder_of(backup))
+                    result.append(backup)
+                    changed = True
+        if changed:
+            new_lists[name] = result
+
+    final_folders = {folder_of(e).lower() for name, path in paths.items()
+                     for e in new_lists.get(name, load(path))}
+    current_marks = marks()
+    clear = sorted(key for key in current_marks if key.lower() in final_folders)
+
+    print(f"Snapshot: {snapshot.name}")
+    print(f"Folders to copy back: {len(to_copy)}")
+    for folder in sorted(to_copy):
+        print(f"  {folder}")
+    print(f"Lists to update: {', '.join(sorted(new_lists)) or 'none'}")
+    print(f"Removal marks to clear: {len(clear)}")
+    for key in clear:
+        print(f"  {key}")
+    for name, folder in unrecoverable:
+        print(f"NOT IN BACKUP: [{name}] {folder} (reinstall this one from the marketplace)")
+
+    if args.dry_run:
+        print("Dry run, nothing changed.")
+        return 3 if unrecoverable else 0
+    if not (to_copy or new_lists or clear):
+        print("Nothing to do.")
+        return 3 if unrecoverable else 0
+
+    history_root = ROOT / "restore-history"
+    history_root.mkdir(parents=True, exist_ok=True)
+    history = history_root / fresh_name(history_root)
+    history.mkdir()
+    for name in new_lists:
+        if paths[name].exists():
+            shutil.copy2(paths[name], history / f"{name}.json")
+    if OBSOLETE.exists():
+        shutil.copy2(OBSOLETE, history / "obsolete.json")
+
+    # Clear marks first: a mark left behind makes Cursor delete the restored folder.
+    if clear:
+        remaining = {k: v for k, v in current_marks.items() if k not in clear}
+        if remaining:
+            write_json(OBSOLETE, remaining)
+        else:
+            OBSOLETE.unlink()
+
+    for folder in sorted(to_copy):
+        temporary = EXT / f".restore-{folder}"
+        shutil.rmtree(temporary, ignore_errors=True)
+        shutil.copytree(source / folder, temporary, symlinks=True)
+        target = EXT / folder
+        if target.exists():  # a damaged leftover: keep it instead of deleting it
+            aside = history / "replaced"
+            aside.mkdir(exist_ok=True)
+            target.rename(aside / folder)
+        temporary.rename(target)
+
+    for name, result in new_lists.items():
+        paths[name].parent.mkdir(parents=True, exist_ok=True)
+        write_json(paths[name], result)
+
+    print(f"Restored. Previous lists and marks saved in {history}")
+    if cursor_running():
+        print('Cursor is running: run "Developer: Reload Window" to load them.')
+    return 3 if unrecoverable else 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command")
+    commands.add_parser("check")
+    commands.add_parser("list")
+    restore = commands.add_parser("restore")
+    restore.add_argument("-n", "--dry-run", action="store_true")
+    restore.add_argument("--all", action="store_true")
+    restore.add_argument("snapshot", nargs="?")
+    args = parser.parse_args()
+    handler = {"check": cmd_check, "list": cmd_list, "restore": cmd_restore}.get(args.command, cmd_backup)
+    return handler(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

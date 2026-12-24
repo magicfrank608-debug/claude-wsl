@@ -1,0 +1,43 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+if [[ "$(readlink /proc/self/ns/net)" != "$(cat /run/claude-workspace/netns-id)" ]]; then
+    printf 'Use the workspace launcher to start the input method.\n' >&2
+    exit 1
+fi
+runtime=/run/claude-workspace/input-method
+[[ -d "$runtime" && -w "$runtime" ]] || exit 1
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus"
+export XDG_RUNTIME_DIR="$runtime"
+# Applications in the nested desktop use a separate XDG configuration tree.
+# The shared input daemon must always read the canonical pinyin configuration.
+export XDG_CONFIG_HOME="$HOME/.config"
+export GDK_BACKEND=x11
+export MOZ_ENABLE_WAYLAND=0
+unset WAYLAND_DISPLAY
+exec 8>"$runtime/start.lock"
+flock -x 8
+if ! dbus-send --session --print-reply --dest=org.freedesktop.DBus \
+    /org/freedesktop/DBus org.freedesktop.DBus.ListNames >/dev/null 2>&1; then
+    if [[ -S "$runtime/bus" ]]; then rm -f -- "$runtime/bus"; fi
+    dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --fork --nopidfile 8>&-
+fi
+has_input_method() {
+    dbus-send --session --print-reply --dest=org.freedesktop.DBus \
+        /org/freedesktop/DBus org.freedesktop.DBus.NameHasOwner \
+        string:org.fcitx.Fcitx5 2>/dev/null | grep -q 'boolean true'
+}
+if ! has_input_method; then
+    fcitx5 -d --disable=wayland,cloudpinyin --verbose=default=2 \
+        >"$runtime/fcitx5.log" 2>&1 8>&-
+    for attempt in {1..40}; do
+        if has_input_method; then break; fi
+        sleep 0.1
+    done
+    if ! has_input_method; then
+        printf 'Chinese input method did not start; check %s/fcitx5.log.\n' "$runtime" >&2
+        exit 1
+    fi
+fi
+flock -u 8
+exec 8>&-

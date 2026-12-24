@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+arguments=("$@")
+output=
+for ((index=0; index<${#arguments[@]}; index++)); do
+    if [[ "${arguments[$index]}" == -o || "${arguments[$index]}" == --output ]]; then
+        output=${arguments[$((index + 1))]}
+        break
+    fi
+done
+if [[ -z "$output" || "$output" == - ]]; then
+    exec /usr/bin/curl --retry 3 --retry-all-errors --connect-timeout 15 --max-time 120 "$@"
+fi
+for attempt in {1..5}; do
+    if /usr/bin/curl --continue-at - --connect-timeout 15 --max-time 900 "$@"; then
+        exit 0
+    fi
+    printf 'Download interrupted; resuming from the last received byte (attempt %s).\n' "$attempt" >&2
+    sleep 3
+done
+exit 1

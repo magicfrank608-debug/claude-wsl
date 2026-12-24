@@ -1,0 +1,26 @@
+#!/bin/bash
+set -euo pipefail
+base=/home/claude/.local/share/cursor-ssh
+[[ $(id -u) == 1000 ]]
+[[ "$(readlink /proc/self/ns/net)" == "$(cat /run/claude-workspace/netns-id)" ]]
+exec 8>"$base/service.lock"
+flock -x 8
+if [[ -r "$base/sshd.pid" ]]; then
+  pid=$(cat "$base/sshd.pid")
+  if [[ "$pid" =~ ^[0-9]+$ ]] && [[ -r /proc/$pid/cmdline ]] && grep -azq /usr/sbin/sshd /proc/$pid/cmdline; then
+    kill -0 "$pid"
+    printf 'Cursor SSH already running.\n'
+    exit 0
+  fi
+fi
+/usr/sbin/sshd -t -f "$base/sshd_config"
+nohup /usr/sbin/sshd -D -e -f "$base/sshd_config" >"$base/server.log" 2>&1 </dev/null 8>&- &
+pid=$!
+for attempt in {1..30}; do
+  kill -0 "$pid" 2>/dev/null || { cat "$base/server.log" >&2; exit 1; }
+  if ss -lnt | grep -q '127.0.0.1:2222'; then printf 'Cursor SSH ready.\n'; exit 0; fi
+  sleep 0.1
+done
+kill "$pid"
+printf 'Cursor SSH did not start.\n' >&2
+exit 1

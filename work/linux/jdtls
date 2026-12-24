@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# jdtls launcher for Claude Code's jdtls-lsp plugin.
+# Reuses the language server, JRE and Lombok agent bundled with the redhat.java
+# Cursor extension, so nothing extra is installed. State lives in
+# ~/.cache/jdtls-claude; delete that directory to force a clean re-index.
+set -euo pipefail
+
+ext=$(ls -d "$HOME"/.cursor-server/extensions/redhat.java-*-linux-x64 \
+            "$HOME"/.cursor/extensions/redhat.java-*-linux-x64 2>/dev/null \
+      | awk -F/ '{print $NF" "$0}' | sort -V | tail -1 | cut -d' ' -f2- || true)
+if [ -z "$ext" ]; then
+  echo "jdtls: redhat.java extension not found under ~/.cursor-server or ~/.cursor" >&2
+  exit 127
+fi
+
+java=$(ls -d "$ext"/jre/*/bin/java | sort -V | tail -1)
+lombok=$(ls "$ext"/lombok/lombok-*.jar | sort -V | tail -1)
+
+cache="$HOME/.cache/jdtls-claude"
+# One index per project path; the launcher's own default keys on the folder name only.
+data="$cache/workspaces/$(basename "$PWD")-$(printf '%s' "$PWD" | md5sum | cut -c1-12)"
+mkdir -p "$cache/config" "$data"
+
+# -Xlog keeps JVM warnings off stdout, which carries the LSP protocol.
+exec python3 "$ext/server/bin/jdtls" \
+  --java-executable "$java" \
+  --jvm-arg=-javaagent:"$lombok" \
+  --jvm-arg=-Xmx2G \
+  --jvm-arg=-Djava.import.generatesMetadataFilesAtProjectRoot=false \
+  --jvm-arg=-Xlog:disable \
+  --jvm-arg=-Xlog:all=warning:stderr \
+  -data "$data" \
+  -configuration "$cache/config" \
+  "$@"

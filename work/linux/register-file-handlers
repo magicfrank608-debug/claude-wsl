@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+[[ "$EUID" != 0 ]] || exit 1
+update-desktop-database "$HOME/.local/share/applications"
+xdg-mime default claude-local-viewer.desktop \
+    application/pdf image/png image/jpeg image/gif image/webp image/bmp \
+    image/tiff image/svg+xml text/plain text/markdown text/x-python \
+    text/x-shellscript application/json application/xml \
+    audio/mpeg audio/mp4 audio/flac audio/ogg audio/x-wav \
+    video/mp4 video/webm video/x-matroska
+xdg-mime default claude-files.desktop inode/directory
+xdg-mime default claude-firefox.desktop \
+    text/html application/xhtml+xml x-scheme-handler/http x-scheme-handler/https

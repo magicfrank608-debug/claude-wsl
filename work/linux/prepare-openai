@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+source /etc/claude-workspace/profile.sh
+[[ "$EUID" != 0 ]] || exit 1
+install -d -m 0700 "$HOME/Downloads/openai-setup"
+cache="$HOME/Downloads/openai-setup"
+curl --fail --location --silent --show-error --connect-timeout 10 --max-time 60 \
+    https://learn.chatgpt.com/docs/linux/linux-app.md -o "$cache/linux-app.md"
+python3 - "$cache/linux-app.md" <<'PY'
+import pathlib,re,sys
+text=pathlib.Path(sys.argv[1]).read_text()
+for line in text.splitlines():
+    if '.deb' in line or 'oaistatic' in line:
+        print(line)
+PY
+curl --fail --location --silent --show-error --connect-timeout 10 --max-time 60 \
+    https://chatgpt.com/codex/install.sh -o "$cache/codex-install.sh"
+head -n 85 "$cache/codex-install.sh"

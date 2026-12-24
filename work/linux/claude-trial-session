@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+export CLAUDE_TRIAL_BUS="$DBUS_SESSION_BUS_ADDRESS"
+unset SESSION_MANAGER WAYLAND_DISPLAY
+/usr/local/libexec/claude-trial-geometry-sync >>"$XDG_RUNTIME_DIR/geometry-sync.log" 2>&1 &
+xfsettingsd --no-daemon &
+xfwm4 --compositor=off &
+sleep 0.6
+xfce4-panel --disable-wm-check &
+xfdesktop --disable-wm-check &
+env XDG_CONFIG_HOME="$HOME/.config" fcitx5 --disable=wayland,cloudpinyin --verbose=default=2 &
+sleep 1
+thunar "$HOME/Downloads" &
+wait

@@ -1,0 +1,92 @@
+#!/bin/bash
+set -euo pipefail
+
+if [[ $(id -un) != claude || $(readlink /proc/self/ns/net) != "$(cat /run/claude-workspace/netns-id)" ]]; then
+    echo 'Start T3 Code through Start-T3-Claude-WSL.cmd.' >&2
+    exit 1
+fi
+
+t3="$HOME/.local/bin/t3"
+if [[ ! -x "$t3" ]] || ! command -v claude >/dev/null; then
+    echo 'T3 Code or Claude Code is missing in the isolated workspace.' >&2
+    exit 1
+fi
+
+umask 077
+state="$HOME/.local/state/t3-claude-workspace"
+mkdir -p "$state"
+url=http://127.0.0.1:3773
+ready() {
+    curl --noproxy '*' --silent --fail --max-time 2 "$url/" -o /dev/null
+}
+if [[ ${1:-} == --windows ]]; then
+    /usr/local/bin/cursor-isolated-sshd
+    if ! ready; then
+        nohup setsid "$0" --serve-only </dev/null >"$state/launcher.log" 2>&1 &
+        for ((attempt=0; attempt<45; attempt++)); do
+            if ready; then
+                break
+            fi
+            sleep 1
+        done
+    fi
+    ready || { echo 'The isolated T3 Code server did not become ready.' >&2; exit 1; }
+    exit 0
+fi
+
+open_browser() {
+    if [[ ${1:-} != --serve-only ]]; then
+        local browser_url=$url bootstrap=
+        if [[ ${2:-} == --new-server ]]; then
+            for ((check=0; check<20; check++)); do
+                bootstrap=$(sed -n '/^Pairing URL: /{s///;p;q;}' "$state/server.log")
+                if [[ $bootstrap == "$url/pair#"* ]]; then
+                    browser_url=$bootstrap
+                    break
+                fi
+                sleep 0.1
+            done
+        fi
+        nohup /usr/local/bin/claude-browser "$browser_url" </dev/null >>"$state/browser.log" 2>&1 9>&- &
+    fi
+}
+
+exec 9>"$state/server.lock"
+if ! flock -n 9; then
+    for ((attempt=0; attempt<45; attempt++)); do
+        if ready; then
+            open_browser "$@"
+            exit 0
+        fi
+        sleep 1
+    done
+    echo 'The isolated T3 Code server is already starting or is unresponsive.' >&2
+    exit 1
+fi
+
+if [[ -n $(ss -H -ltn 'sport = :3773') ]]; then
+    echo 'Port 3773 is already in use inside the isolated workspace.' >&2
+    exit 1
+fi
+
+export T3CODE_HOST=127.0.0.1 T3CODE_LAN=false
+"$t3" serve --no-browser --host 127.0.0.1 --port 3773 >"$state/server.log" 2>&1 &
+server_pid=$!
+trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+for ((attempt=0; attempt<45; attempt++)); do
+    if ! kill -0 "$server_pid" 2>/dev/null; then
+        break
+    fi
+    if ready; then
+        echo "T3 Code is ready at $url inside claude-work. Press Ctrl+C to stop."
+        open_browser "${1:-}" --new-server
+        wait "$server_pid"
+        exit
+    fi
+    sleep 1
+done
+echo "T3 Code did not start. See $state/server.log." >&2
+exit 1

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Workspace File Manager
+Exec=/usr/local/bin/claude-files %U
+TryExec=/usr/local/bin/claude-files
+Icon=system-file-manager
+Terminal=false
+StartupNotify=false
+MimeType=inode/directory;
+Categories=System;FileManager;

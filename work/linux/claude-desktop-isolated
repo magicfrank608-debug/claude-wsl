@@ -1,0 +1,29 @@
+#!/bin/bash
+set -euo pipefail
+if [[ "$EUID" == 0 || ! -r /run/claude-workspace/netns-id ]] ||
+   [[ "$(readlink /proc/self/ns/net)" != "$(cat /run/claude-workspace/netns-id)" ]]; then
+    printf 'Open Claude with Desktop-Claude-WSL.cmd to use the isolated workspace.\n' >&2
+    exit 1
+fi
+for argument in "$@"; do
+    case "$argument" in
+        claude://*|file://*|/*) ;;
+        *) printf 'Only local files and Claude application links are accepted.\n' >&2; exit 1 ;;
+    esac
+done
+source /etc/claude-workspace/profile.sh
+if /usr/bin/python3 /usr/local/libexec/claude-local-desktop.py app-check; then
+    exec /usr/bin/python3 /usr/local/libexec/claude-local-desktop.py app-exec claude "$@"
+else
+    local_target_status=$?
+    if [[ "$local_target_status" != 20 ]]; then exit "$local_target_status"; fi
+fi
+export GDK_BACKEND=x11
+export XDG_RUNTIME_DIR=/run/claude-workspace/input-method
+export XDG_CURRENT_DESKTOP=GNOME
+export ELECTRON_OZONE_PLATFORM_HINT=x11
+unset WAYLAND_DISPLAY
+/usr/local/bin/claude-input-method
+exec /usr/lib/claude-desktop/claude-desktop \
+    --ozone-platform=x11 --proxy-server=http://127.0.0.1:3128 \
+    '--proxy-bypass-list=localhost;127.0.0.1;[::1]' "$@"

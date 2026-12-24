@@ -1,0 +1,153 @@
+#!/usr/bin/python3
+import os, sys
+if len(sys.argv) == 2 and sys.argv[1].startswith('local-'):
+    os.execv('/usr/bin/python3', ['/usr/bin/python3', '/usr/local/libexec/claude-local-desktop.py', sys.argv[1]])
+"""Root-only management; desktop, relay and RDP workers are unprivileged."""
+import fcntl
+import grp
+import ipaddress
+import json
+import os
+from pathlib import Path
+import pwd
+import signal
+import stat
+import subprocess
+import sys
+import time
+
+if os.geteuid() != 0:
+    raise SystemExit('Management requires root.')
+base = Path('/run/claude-remote-desktop')
+base.mkdir(exist_ok=True, mode=0o750)
+lock = (base / 'control.lock').open('a')
+deadline=time.monotonic()+5
+while True:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX|fcntl.LOCK_NB)
+        break
+    except BlockingIOError:
+        if time.monotonic()>=deadline:raise SystemExit('Management is busy; retry shortly')
+        time.sleep(.1)
+config = Path('/etc/claude-remote-desktop')
+flag = Path('/etc/claude-workspace/remote-desktop.enabled')
+desktop_state = Path('/home/claude/.local/state/claude-remote-desktop')
+def run(args, **kwargs):
+    return subprocess.run(args, check=True, text=True, capture_output=True, timeout=10, **kwargs)
+def routes():
+    data = json.loads(run(['ip','-j','route']).stdout)
+    gateway = next(r['gateway'] for r in data if r['dst']=='default')
+    address = next(r['prefsrc'] for r in data if r.get('dev')=='eth0' and r.get('prefsrc'))
+    return str(ipaddress.IPv4Address(gateway)), str(ipaddress.IPv4Address(address))
+def alive(name, expected):
+    try:
+        pid = int((base/(name+'.pid')).read_text())
+        cmd = Path(f'/proc/{pid}/cmdline').read_bytes()
+        return pid if expected.encode() in cmd else None
+    except (OSError, ValueError):
+        return None
+def stop_worker(name, expected):
+    pid = alive(name, expected)
+    if pid:
+        os.killpg(pid, signal.SIGTERM)
+        for _ in range(30):
+            if not alive(name,expected):break
+            time.sleep(.1)
+        if alive(name,expected)==pid:os.killpg(pid,signal.SIGKILL)
+def worker(name,user,args):
+    log=(base/(name+'.log')).open('a')
+    p=subprocess.Popen(['/usr/sbin/runuser','-u',user,'--',*args], stdin=subprocess.DEVNULL,
+        stdout=log,stderr=log,start_new_session=True,close_fds=True)
+    (base/(name+'.pid')).write_text(str(p.pid))
+    time.sleep(.3)
+    if p.poll() is not None:
+        raise RuntimeError(name+' exited: '+(base/(name+'.log')).read_text()[-1500:])
+def read_desktop_state():
+    fd=os.open(desktop_state/'session.json',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    try:
+        info=os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid!=pwd.getpwnam('claude').pw_uid or info.st_size>8192:
+            raise ValueError('Invalid desktop state file')
+        data=os.read(fd,8193)
+        if len(data)>8192:raise ValueError('Oversized desktop state')
+        return json.loads(data)
+    finally:os.close(fd)
+def valid_supervisor(s):
+    pid=int(s['supervisor_pid'])
+    proc=Path(f'/proc/{pid}')
+    expected=(Path('/run/claude-workspace')/'netns-id').read_text().strip()
+    return (pid>1 and proc.stat().st_uid==pwd.getpwnam('claude').pw_uid
+        and os.readlink(proc/'ns/net')==expected
+        and b'/usr/local/bin/claude-remote-session' in (proc/'cmdline').read_bytes().split(b'\0'))
+def desktop_alive():
+    try:
+        s=read_desktop_state();sock=(desktop_state/'desktop.sock').lstat()
+        return valid_supervisor(s) and stat.S_ISSOCK(sock.st_mode) and sock.st_uid==pwd.getpwnam('claude').pw_uid
+    except (OSError,ValueError,KeyError,TypeError):return False
+
+action=sys.argv[1] if len(sys.argv)>1 else 'status'
+if action=='ensure':
+    gateway,address=routes()
+    if not desktop_alive():raise SystemExit('Desktop not ready')
+    runtime=Path('/run/xrdp')
+    runtime.mkdir(exist_ok=True)
+    os.chown(runtime,pwd.getpwnam('xrdp').pw_uid,grp.getgrnam('xrdp').gr_gid)
+    runtime.chmod(0o750)
+    # The user-facing entry is enabled only after the restricted screen exists.
+    if not alive('bridge','socat'):
+        worker('bridge','claude',['/usr/bin/socat','TCP4-LISTEN:59191,bind=127.0.0.1,reuseaddr,fork',
+            'UNIX-CONNECT:'+str(desktop_state/'desktop.sock')])
+    template=(config/'xrdp.ini.template').read_text().replace('WSL_IP',address)
+    active=config/'xrdp.ini'
+    changed=not active.exists() or active.read_text()!=template
+    if changed:
+        stop_worker('rdp','xrdp')
+        active.write_text(template);active.chmod(0o644)
+    if not alive('rdp','xrdp'):
+        worker('rdp','xrdp',['/usr/sbin/xrdp','--nodaemon','--config',str(active)])
+    was_enabled=flag.exists()
+    flag.touch(mode=0o644)
+    feature=Path('/run/claude-egress-guard/feature-remote-desktop')
+    previous=base/'status.json'
+    previous_gateway=json.loads(previous.read_text()).get('gateway') if previous.exists() else None
+    if not was_enabled or not feature.exists() or feature.read_text().strip()!='yes' or previous_gateway!=gateway:
+        # Only policy creation needs ensure. Never auto-resume the Internet gate on every health tick.
+        subprocess.run(['/usr/local/sbin/claude-egress-guard','remote-policy'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10)
+        if not feature.exists() or feature.read_text().strip()!='yes':raise RuntimeError('Remote network policy was not applied')
+    (base/'status.json').write_text(json.dumps({'wsl_ip':address,'gateway':gateway,'port':3390,'checked_at':time.time()}))
+    print(json.dumps({'desktop_ready':True,'wsl_ip':address,'gateway':gateway,'port':3390}))
+elif action=='stop':
+    flag.unlink(missing_ok=True)
+    # The guard monitor rebuilds the narrow policy even if its egress probe is unavailable.
+    try:
+        subprocess.run(['/usr/local/sbin/claude-egress-guard','remote-policy'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10)
+    except subprocess.TimeoutExpired:
+        pass  # Closing the workers must not depend on Internet probe availability.
+    stop_worker('rdp','xrdp');stop_worker('bridge','socat')
+    try:
+        s=read_desktop_state()
+        pid=int(s['supervisor_pid'])
+        if valid_supervisor(s):os.kill(pid,signal.SIGTERM)
+    except (OSError,ValueError,KeyError,TypeError):pass
+    time.sleep(1)
+    tag=b'XDG_RUNTIME_DIR=/run/claude-workspace/input-method/remote-desktop'
+    for proc in Path('/proc').iterdir():
+        if not proc.name.isdecimal():continue
+        try:
+            if proc.stat().st_uid==pwd.getpwnam('claude').pw_uid and tag in (proc/'environ').read_bytes().split(b'\0'):
+                os.kill(int(proc.name),signal.SIGTERM)
+        except OSError:pass
+    print('Remote desktop stopped')
+elif action=='status':
+    try:gateway,address=routes()
+    except (OSError,ValueError,StopIteration,subprocess.SubprocessError):gateway=address=None
+    trial_active=False
+    for proc in Path('/proc').iterdir():
+        if not proc.name.isdecimal():continue
+        try:
+            if proc.stat().st_uid==pwd.getpwnam('claude').pw_uid and b'/usr/local/bin/claude-trial-desktop' in (proc/'cmdline').read_bytes().split(b'\0'):
+                trial_active=True;break
+        except OSError:pass
+    print(json.dumps({'desktop_ready':desktop_alive(),'rdp':bool(alive('rdp','xrdp')),
+        'bridge':bool(alive('bridge','socat')),'network_enabled':flag.exists(),'wsl_ip':address,'gateway':gateway,'trial_active':trial_active}))
+else:raise SystemExit('Expected ensure, stop or status')

@@ -1,0 +1,30 @@
+#!/bin/bash
+set -euo pipefail
+[[ "$EUID" != 0 ]] || exit 1
+python3 <<'PY'
+from pathlib import Path
+home=Path.home()
+applications=home/'.local/share/applications'
+applications.mkdir(parents=True,exist_ok=True,mode=0o700)
+official=Path('/usr/share/applications/chatgpt.desktop').read_text()
+lines=[]
+for line in official.splitlines():
+    if line.startswith('Exec='): line='Exec=/usr/local/bin/codex-desktop-isolated %U'
+    if line.startswith('MimeType='): line='MimeType=x-scheme-handler/codex;'
+    lines.append(line)
+(applications/'chatgpt.desktop').write_text('\n'.join(lines)+'\n')
+desktop=home/'Desktop'
+desktop.mkdir(exist_ok=True,mode=0o700)
+for name,label,icon,action in (
+    ('codex','Codex (ChatGPT)','chatgpt','codex-desktop'),
+    ('codex-cli','Codex CLI','/usr/share/icons/Humanity/apps/48/utilities-terminal.svg','codex-cli'),
+):
+    path=desktop/('trial-'+name+'.desktop')
+    path.write_text('[Desktop Entry]\nType=Application\nName='+label+'\nIcon='+icon+'\nExec=/usr/local/bin/claude-trial-app '+action+'\nTerminal=false\n')
+    path.chmod(0o700)
+PY
+update-desktop-database "$HOME/.local/share/applications"
+for config in "$HOME/.config" "$HOME/.config/claude-trial-desktop"; do
+    XDG_CONFIG_HOME="$config" xdg-mime default chatgpt.desktop x-scheme-handler/codex
+    XDG_CONFIG_HOME="$config" xdg-mime default claude-firefox.desktop x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml
+done

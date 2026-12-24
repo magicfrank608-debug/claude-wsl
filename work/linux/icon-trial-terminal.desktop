@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=终端与 Code
+Icon=/usr/share/icons/Humanity/apps/48/utilities-terminal.svg
+Exec=/usr/local/bin/claude-trial-app terminal
+Terminal=false

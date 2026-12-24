@@ -1,0 +1,161 @@
+param(
+    [ValidateSet('Shell','Claude','Login','Browser','Init','Run','Stop','UpdateDesktop')]
+    [string]$Mode = 'Shell',
+    [Parameter(ValueFromRemainingArguments = $true)]
+    [string[]]$Command
+)
+$ErrorActionPreference = 'Stop'
+$taskUtf8 = New-Object System.Text.UTF8Encoding($false)
+$OutputEncoding = $taskUtf8
+[Console]::InputEncoding = $taskUtf8
+[Console]::OutputEncoding = $taskUtf8
+$taskRoot = Split-Path -Parent $PSScriptRoot
+$taskRuntime = Join-Path $taskRoot 'runtime'
+$taskPrivate = Join-Path $taskRuntime 'proxy'
+$taskExe = Join-Path $taskPrivate 'mihomo.exe'
+$env:WSL_UTF8 = '1'
+
+
+# binding.json describes the generated configuration. Only this receipt describes a
+# configuration that this launcher actually started and observed listening.
+$taskConfig = Join-Path $taskPrivate 'config.yaml'
+$taskAppliedFile = Join-Path $taskPrivate 'applied-config.json'
+
+function Get-ProxyListener([string]$Gateway) {
+    $listeners = @(Get-NetTCPConnection -State Listen -LocalPort 17897 -ErrorAction SilentlyContinue)
+    if ($listeners.Count -eq 0) { return }
+    $owners = @($listeners.OwningProcess | Sort-Object -Unique)
+    if ($owners.Count -ne 1) { throw 'Port 17897 has multiple owners.' }
+    $process = Get-Process -Id $owners[0]
+    if ($process.Path -ne $taskExe) { throw 'Port 17897 belongs to another program.' }
+    [pscustomobject]@{
+        Process = $process
+        CorrectAddress = ($listeners.Count -eq 1 -and $listeners[0].LocalAddress -eq $Gateway)
+    }
+}
+
+function Stop-DedicatedProxy($Process) {
+    if ($Process -and -not $Process.HasExited) {
+        if ($Process.Path -ne $taskExe) { throw 'Unexpected proxy executable.' }
+        Stop-Process -InputObject $Process -ErrorAction Stop
+        if (-not $Process.WaitForExit(5000)) { throw 'Dedicated proxy did not stop.' }
+    }
+}
+
+function Open-ProxyLock {
+    $lockFile = Join-Path $taskPrivate 'launcher.lock'
+    $wait = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        try { return [IO.File]::Open($lockFile, 'OpenOrCreate', 'ReadWrite', 'None') }
+        catch [IO.IOException] {
+            if (($_.Exception.GetBaseException().HResult -band 0xffff) -ne 32 -or $wait.Elapsed.TotalSeconds -ge 30) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
+
+function Initialize-DedicatedProxy {
+    $process = $null
+    try {
+        $listener = Get-ProxyListener $taskGateway
+        if ($listener) { $process = $listener.Process }
+        & node.exe (Join-Path $taskRuntime 'prepare-proxy.cjs') $taskGateway $taskSource $taskPhysicalRoute.InterfaceAlias | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'The required fixed-exit proxy configuration is invalid.' }
+        $hash = (Get-FileHash -LiteralPath $taskConfig -Algorithm SHA256).Hash
+        if ($listener -and $listener.CorrectAddress) {
+            $applied = $null
+            if (Test-Path -LiteralPath $taskAppliedFile -PathType Leaf) {
+                try { $applied = Get-Content -LiteralPath $taskAppliedFile -Raw | ConvertFrom-Json -ErrorAction Stop }
+                catch { $applied = $null }
+            }
+            if ($applied -is [pscustomobject] -and $applied.configSha256 -eq $hash -and
+                $applied.processId -eq $process.Id -and
+                $applied.startTimeUtcTicks -ceq $process.StartTime.ToUniversalTime().Ticks.ToString([Globalization.CultureInfo]::InvariantCulture)) { return }
+        }
+        & $taskExe -t -d $taskPrivate -f $taskConfig | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Dedicated proxy configuration failed validation.' }
+        Stop-DedicatedProxy $process
+        $process = Start-Process -FilePath $taskExe -ArgumentList @('-d',('"' + $taskPrivate + '"'),'-f',('"' + $taskConfig + '"')) `
+            -WindowStyle Hidden -RedirectStandardOutput (Join-Path $taskPrivate 'stdout.log') `
+            -RedirectStandardError (Join-Path $taskPrivate 'stderr.log') -PassThru
+        $deadline = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            if ($process.HasExited) { throw 'Dedicated proxy exited during startup.' }
+            $listener = Get-ProxyListener $taskGateway
+            if ($listener) {
+                if ($listener.Process.Id -ne $process.Id -or -not $listener.CorrectAddress) {
+                    throw 'Unexpected listener on the dedicated proxy port.'
+                }
+                $receipt = @{configSha256=$hash; processId=$process.Id; startTimeUtcTicks=$process.StartTime.ToUniversalTime().Ticks.ToString([Globalization.CultureInfo]::InvariantCulture)}
+                $temp = $taskAppliedFile + '.new'
+                [IO.File]::WriteAllText($temp, ($receipt | ConvertTo-Json -Compress), $taskUtf8)
+                if ([IO.File]::Exists($taskAppliedFile)) {
+                    [IO.File]::Replace($temp, $taskAppliedFile, [NullString]::Value)
+                } else {
+                    [IO.File]::Move($temp, $taskAppliedFile)
+                }
+                return
+            }
+            Start-Sleep -Milliseconds 100
+        } while ($deadline.Elapsed.TotalSeconds -lt 5)
+        throw 'Dedicated proxy did not open its expected listener.'
+    } catch {
+        try { & wsl.exe -d Claude-WSL -u root --exec /usr/local/sbin/claude-egress-guard close invalid_proxy_configuration }
+        finally { Stop-DedicatedProxy $process }
+        throw
+    }
+}
+
+$taskLock = Open-ProxyLock
+try {
+    if ($Mode -eq 'Stop') {
+        & wsl.exe --terminate Claude-WSL
+        if ($LASTEXITCODE -ne 0) { throw 'Could not stop Claude-WSL.' }
+        $listener = Get-ProxyListener
+        if ($listener) { Stop-DedicatedProxy $listener.Process }
+        Write-Output 'Claude-WSL and its dedicated proxy stopped. Clash Verge was not changed.'
+        exit 0
+    }
+
+    $taskRouteText = & wsl.exe -d Claude-WSL -u root --exec ip -j route
+    if ($LASTEXITCODE -ne 0) { throw 'Claude-WSL is unavailable.' }
+    $taskRoutes = $taskRouteText | ConvertFrom-Json
+    $taskDefault = @($taskRoutes | Where-Object dst -eq 'default')[0]
+    $taskConnected = @($taskRoutes | Where-Object { $_.prefsrc -and $_.dev -eq $taskDefault.dev })[0]
+    if (-not $taskDefault.gateway -or -not $taskConnected.prefsrc) { throw 'WSL NAT gateway could not be identified.' }
+    $taskGateway = $taskDefault.gateway
+    $taskSource = $taskConnected.prefsrc
+    $taskPhysicalNames = @(Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | Select-Object -ExpandProperty Name)
+    $taskPhysicalRoute = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' |
+        Where-Object InterfaceAlias -in $taskPhysicalNames |
+        Sort-Object @{ Expression = { $_.RouteMetric + (Get-NetIPInterface -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4).InterfaceMetric } } |
+        Select-Object -First 1
+    if (-not $taskPhysicalRoute) { throw 'No active physical IPv4 route was found.' }
+    Initialize-DedicatedProxy
+} finally {
+    $taskLock.Dispose()
+}
+
+$taskAction = switch ($Mode) {
+    'Init' { 'init' }
+    'Shell' { 'shell' }
+    'Claude' { 'run' }
+    'Login' { 'run' }
+    'Browser' { 'browser' }
+    'Run' { 'run' }
+    'UpdateDesktop' { 'admin' }
+}
+[string[]]$taskLinuxCommand = switch ($Mode) {
+    'Claude' { @('/home/claude/.local/bin/claude') + @($Command) }
+    'Login' { @('/home/claude/.local/bin/claude','auth','login','--claudeai') + @($Command) }
+    'Browser' { if ($Command) { $Command } else { @('about:blank') } }
+    'Run' { if (-not $Command) { throw 'Run mode requires a Linux command.' }; $Command }
+    'UpdateDesktop' { @('/usr/bin/setpriv','--no-new-privs','--bounding-set=-net_admin,-net_raw,-sys_admin,-sys_ptrace,-sys_module,-sys_boot,-sys_time','/usr/local/sbin/claude-update-desktop') }
+    default { @() }
+}
+if ($Mode -eq 'Run' -and $Command.Count -eq 1 -and $Command[0] -eq '/usr/local/bin/claude-trial-desktop') {
+    & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Clipboard-Bridge.ps1') -Gateway $taskGateway
+    exit $LASTEXITCODE
+}
+& wsl.exe -d Claude-WSL -u root --exec /usr/local/sbin/claude-workspace $taskAction $taskGateway @taskLinuxCommand
+exit $LASTEXITCODE

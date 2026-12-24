@@ -1,0 +1,142 @@
+#!/usr/bin/python3
+"""Session-scoped GTK clipboard peer. Payloads travel only over inherited pipes."""
+import base64
+import hashlib
+import json
+import os
+import signal
+import sys
+import gi
+
+os.environ['GDK_BACKEND'] = 'x11'
+gi.require_version('Gtk', '3.0')
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
+
+
+class Bridge:
+    def __init__(self):
+        self.loop = GLib.MainLoop()
+        self.clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        self.generation = 0
+        self.revision = 0
+        self.fingerprint = None
+        self.input = bytearray()
+        self.enabled = False
+        self.clipboard.connect('owner-change', self.changed)
+        os.set_blocking(sys.stdin.fileno(), False)
+        GLib.io_add_watch(sys.stdin.fileno(), GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, self.receive)
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, self.stop)
+
+    def stop(self):
+        self.loop.quit()
+        return False
+
+    def send(self, message):
+        try:
+            sys.stdout.write(json.dumps(message, separators=(',', ':')) + '\n')
+            sys.stdout.flush()
+        except (BrokenPipeError, OSError):
+            self.stop()
+
+    @staticmethod
+    def image_key(image):
+        pixels = image.get_pixels()
+        stride, w, h, n = image.get_rowstride(), image.get_width(), image.get_height(), image.get_n_channels()
+        digest = hashlib.sha256()
+        digest.update(f'{w},{h},{n}'.encode())
+        for row in range(h):
+            digest.update(pixels[row * stride:row * stride + w * n])
+        return ('image', digest.digest())
+
+    def receive(self, fd, condition):
+        try:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                return self.stop()
+            self.input.extend(chunk)
+            while b'\n' in self.input:
+                line, _, rest = self.input.partition(b'\n')
+                self.input = bytearray(rest)
+                message = json.loads(line)
+                revision = int(message['revision'])
+                if revision <= self.revision:
+                    continue
+                self.revision = revision
+                self.generation += 1
+                self.enabled = True
+                if message['kind'] == 'init':
+                    continue
+                payload = base64.b64decode(message['data'], validate=True)
+                if message['kind'] == 'text':
+                    text = payload.decode('utf-8')
+                    self.fingerprint = ('text', hashlib.sha256(payload).digest())
+                    self.clipboard.set_text(text, -1)
+                elif message['kind'] == 'image':
+                    loader = GdkPixbuf.PixbufLoader.new_with_type('png')
+                    loader.write(payload)
+                    loader.close()
+                    image = loader.get_pixbuf().copy()
+                    self.fingerprint = self.image_key(image)
+                    self.clipboard.set_image(image)
+                self.clipboard.get_display().flush()
+            return True
+        except BlockingIOError:
+            return True
+        except Exception as error:
+            print('clipboard receive failed: ' + type(error).__name__, file=sys.stderr, flush=True)
+            return self.stop()
+
+    def changed(self, clipboard, event):
+        if not self.enabled:
+            return
+        self.generation += 1
+        generation = self.generation
+        revision = self.revision
+        clipboard.request_targets(self.targets, (generation, revision))
+
+    def current(self, token):
+        return token == (self.generation, self.revision)
+
+    def targets(self, clipboard, targets, *arguments):
+        token = arguments[-1]
+        if not self.current(token):
+            return
+        names = {atom.name() for atom in targets or []}
+        if any(name.startswith('image/') for name in names):
+            clipboard.request_image(self.image, token)
+        elif names.intersection({'UTF8_STRING', 'TEXT', 'STRING', 'text/plain', 'text/plain;charset=utf-8'}):
+            clipboard.request_text(self.text, token)
+
+    def text(self, clipboard, text, token):
+        if not self.current(token) or text is None:
+            return
+        payload = text.encode('utf-8')
+        key = ('text', hashlib.sha256(payload).digest())
+        if key == self.fingerprint:
+            return
+        self.fingerprint = key
+        clipboard.set_text(text, -1)  # Retain after the source application exits.
+        clipboard.get_display().flush()
+        self.send({'kind': 'text', 'data': base64.b64encode(payload).decode(), 'base': token[1]})
+
+    def image(self, clipboard, image, token):
+        if not self.current(token) or image is None:
+            return
+        key = self.image_key(image)
+        if key == self.fingerprint:
+            return
+        success, payload = image.save_to_bufferv('png', [], [])
+        if not success:
+            return
+        self.fingerprint = key
+        clipboard.set_image(image)
+        clipboard.get_display().flush()
+        self.send({'kind': 'image', 'data': base64.b64encode(payload).decode(), 'base': token[1]})
+
+    def run(self):
+        self.send({'kind': 'ready'})
+        self.loop.run()
+
+
+Bridge().run()

@@ -1,0 +1,122 @@
+#!/bin/bash
+set -euo pipefail
+[[ "$EUID" == 0 ]] || { printf 'Launcher must initialize isolation as root.\n' >&2; exit 1; }
+namespace=claude-work
+state=/run/claude-workspace
+config=/etc/claude-workspace
+action=${1:?Expected init, run, shell, browser or admin}
+gateway=${2:?Expected Windows WSL gateway IPv4}
+shift 2
+python3 -c 'import ipaddress,sys; ipaddress.IPv4Address(sys.argv[1])' "$gateway"
+/usr/local/sbin/claude-egress-guard ensure "$gateway" >/dev/null
+install -d -m 0750 -o root -g claude "$state"
+install -d -m 0700 -o claude -g claude "$state/input-method"
+exec 9>"$state/manager.lock"
+flock -x 9
+
+alive() {
+    [[ -r "$state/$1.pid" ]] || return 1
+    local pid
+    pid=$(cat "$state/$1.pid")
+    [[ "$pid" =~ ^[0-9]+$ && -r "/proc/$pid/cmdline" ]] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
+    grep -azq "$2" "/proc/$pid/cmdline"
+}
+
+if [[ -e "/run/netns/$namespace" && "$(stat -f -c %T "/run/netns/$namespace")" != nsfs ]]; then
+    unlink "/run/netns/$namespace"
+fi
+if [[ ! -e "/run/netns/$namespace" ]]; then
+    ip netns add "$namespace"
+    ip netns exec "$namespace" nft -f "$config/network.nft"
+    ip netns exec "$namespace" sysctl -qw net.ipv6.conf.all.disable_ipv6=1
+    ip netns exec "$namespace" sysctl -qw net.ipv6.conf.default.disable_ipv6=1
+    ip netns exec "$namespace" ip link set lo up
+fi
+ip netns exec "$namespace" ip -j link | jq -e 'length == 1 and .[0].ifname == "lo"' >/dev/null
+ip netns exec "$namespace" ip -j route | jq -e 'length == 0' >/dev/null
+ip netns exec "$namespace" nft list table inet claude_workspace >/dev/null
+ip netns exec "$namespace" readlink /proc/self/ns/net >"$state/netns-id"
+chmod 0644 "$state/netns-id"
+
+if [[ -r "$state/gateway" && "$(cat "$state/gateway")" != "$gateway" ]]; then
+    if alive host-relay 'UNIX-LISTEN:/run/claude-workspace/proxy.sock'; then kill "$(cat "$state/host-relay.pid")"; fi
+fi
+if ! alive host-relay 'UNIX-LISTEN:/run/claude-workspace/proxy.sock'; then
+    if [[ -S "$state/proxy.sock" ]]; then unlink "$state/proxy.sock"; fi
+    nohup setsid /usr/bin/socat \
+        "UNIX-LISTEN:$state/proxy.sock,fork,user=claude,group=claude,mode=660" \
+        "TCP4:$gateway:17897,connect-timeout=10" \
+        >"$state/host-relay.log" 2>&1 </dev/null 9>&- &
+    printf '%s\n' "$!" >"$state/host-relay.pid"
+    printf '%s\n' "$gateway" >"$state/gateway"
+fi
+for attempt in {1..50}; do
+    [[ -S "$state/proxy.sock" ]] && break
+    sleep 0.1
+done
+[[ -S "$state/proxy.sock" ]] || { printf 'Proxy bridge failed.\n' >&2; exit 1; }
+if ! alive local-proxy 'TCP4-LISTEN:3128'; then
+    nohup setsid ip netns exec "$namespace" \
+        setpriv --reuid=claude --regid=claude --init-groups \
+        --no-new-privs --bounding-set=-all --inh-caps=-all --ambient-caps=-all \
+        /usr/bin/socat TCP4-LISTEN:3128,bind=127.0.0.1,reuseaddr,fork \
+        "UNIX-CONNECT:$state/proxy.sock" >"$state/local-proxy.log" 2>&1 </dev/null 9>&- &
+    printf '%s\n' "$!" >"$state/local-proxy.pid"
+fi
+for attempt in {1..50}; do
+    ip netns exec "$namespace" ss -lnt | grep -q '127.0.0.1:3128' && break
+    sleep 0.1
+done
+ip netns exec "$namespace" ss -lnt | grep -q '127.0.0.1:3128' || {
+    printf 'Local proxy listener failed.\n' >&2
+    exit 1
+}
+if ! alive dnscrypt '/etc/claude-workspace/dnscrypt-proxy.toml'; then
+    nohup setsid ip netns exec "$namespace" /usr/sbin/dnscrypt-proxy \
+        -config "$config/dnscrypt-proxy.toml" >"$state/dns.log" 2>&1 </dev/null 9>&- &
+    printf '%s\n' "$!" >"$state/dnscrypt.pid"
+fi
+for attempt in {1..50}; do
+    if ip netns exec "$namespace" ss -lnt | grep -q '127.0.0.1:3128' &&
+       ip netns exec "$namespace" ss -lnu | grep -q '127.0.0.1:53'; then break; fi
+    sleep 0.1
+done
+alive host-relay 'UNIX-LISTEN:/run/claude-workspace/proxy.sock' &&
+    alive local-proxy 'TCP4-LISTEN:3128' &&
+    alive dnscrypt '/etc/claude-workspace/dnscrypt-proxy.toml'
+ip netns exec "$namespace" ss -lnt | grep -q '127.0.0.1:3128'
+ip netns exec "$namespace" ss -lnu | grep -q '127.0.0.1:53'
+flock -u 9
+exec 9>&-
+
+case "$action" in
+    init)
+        printf 'Isolation ready: loopback only, proxy 127.0.0.1:3128, DNS 127.0.0.1:53.\n'
+        ;;
+    admin)
+        exec ip netns exec "$namespace" /bin/bash -c \
+            'source /etc/claude-workspace/profile.sh; exec "$@"' admin "$@"
+        ;;
+    run|shell|browser)
+        if [[ "$action" == shell ]]; then set -- /bin/bash --login "$@"; fi
+        if [[ "$action" == browser ]]; then set -- /usr/local/bin/claude-browser "$@"; fi
+        exec ip netns exec "$namespace" unshare --mount --fork \
+            /bin/bash -c '
+                mount --make-rprivate /
+                if [[ -d /mnt/wsl ]]; then
+                    mount -t tmpfs -o mode=000,nosuid,nodev,noexec tmpfs /mnt/wsl
+                fi
+                if [[ -d /mnt/wslg/distro ]]; then
+                    mount -t tmpfs -o mode=000,nosuid,nodev,noexec tmpfs /mnt/wslg/distro
+                fi
+                cd /home/claude/projects
+                exec setpriv --reuid=claude --regid=claude --init-groups \
+                    --no-new-privs --bounding-set=-all --inh-caps=-all --ambient-caps=-all \
+                    env -i HOME=/home/claude USER=claude LOGNAME=claude SHELL=/bin/bash \
+                    TERM="${TERM:-xterm-256color}" WSL_DISTRO_NAME=Claude-WSL \
+                    /bin/bash -c "source /etc/claude-workspace/profile.sh; exec \"\$@\"" workspace "$@"
+            ' workspace "$@"
+        ;;
+    *) printf 'Unknown launcher action.\n' >&2; exit 1 ;;
+esac

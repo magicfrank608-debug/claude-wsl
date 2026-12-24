@@ -1,0 +1,23 @@
+source /etc/claude-workspace/profile.sh
+PS1='claude-wsl:\w\$ '
+alias ll='ls -alF'
+if [[ $- == *i* ]]; then
+    bind 'set enable-bracketed-paste on'
+fi
+
+# Temurin JDK 8 for my_community (Java 8 / Spring Boot 2.7)
+export JAVA_HOME="$HOME/.local/share/jdks/jdk8u504-b01"
+export PATH="$JAVA_HOME/bin:$PATH"
+
+# my_community local services (MySQL/Redis/MinIO); manage with: devservices start|stop|status
+[ -f "$HOME/.local/etc/devservices.env" ] && . "$HOME/.local/etc/devservices.env"
+# Auto-start them when a terminal opens; skipped inside Claude Code, whose sandbox cannot see the ports.
+# Log: ~/.local/var/devservices-autostart.log
+if [[ $- == *i* && -z "${CLAUDECODE:-}" && -x "$HOME/.local/bin/devservices" ]]; then
+    ( "$HOME/.local/bin/devservices" autostart >/dev/null 2>&1 & )
+fi
+export BROWSER=/usr/local/bin/claude-chrome
+
+
+# Added by Antigravity CLI installer
+export PATH="/home/claude/.local/bin:$PATH"

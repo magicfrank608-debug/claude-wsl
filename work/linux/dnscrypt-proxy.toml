@@ -1,0 +1,18 @@
+server_names = ['workspace-cloudflare']
+listen_addresses = ['127.0.0.1:53']
+max_clients = 250
+ipv4_servers = true
+ipv6_servers = false
+dnscrypt_servers = false
+doh_servers = true
+http_proxy = 'http://127.0.0.1:3128'
+force_tcp = true
+fallback_resolvers = []
+ignore_system_dns = true
+netprobe_timeout = 0
+block_ipv6 = true
+cache = true
+log_level = 2
+
+[static.'workspace-cloudflare']
+stamp = 'sdns://AgcAAAAAAAAABzEuMC4wLjEAEmRucy5jbG91ZGZsYXJlLmNvbQovZG5zLXF1ZXJ5'

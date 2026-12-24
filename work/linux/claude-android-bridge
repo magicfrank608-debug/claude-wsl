@@ -1,0 +1,56 @@
+#!/bin/bash
+set -euo pipefail
+[[ "$EUID" == 0 ]] || exit 1
+state=/run/claude-workspace
+gateway=$(ip -j route | python3 -c 'import json,sys; print(next(x["gateway"] for x in json.load(sys.stdin) if x.get("dst")=="default"))')
+address=$(ip -j -4 address show eth0 | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["addr_info"][0]["local"])')
+bridge_mode=lan
+if ip -4 address show ca-wg 2>/dev/null | grep -q '10.77.0.1/24'; then bridge_mode=vpn; fi
+[[ -S "$state/proxy.sock" && -e /run/netns/claude-work ]] || { echo 'Initialize the isolated workspace first.' >&2; exit 1; }
+exec 9>"$state/android-manager.lock"
+flock -x 9
+alive() {
+    [[ -r "$state/$1.pid" ]] || return 1
+    local pid
+    pid=$(cat "$state/$1.pid")
+    [[ "$pid" =~ ^[0-9]+$ && -r "/proc/$pid/cmdline" ]] || return 1
+    grep -azq "$2" "/proc/$pid/cmdline"
+}
+if ! nft list table inet claude_egress | grep -q 'claude_android_bridge_v1'; then
+    nft -f - <<RULES
+insert rule inet claude_egress input iifname "eth0" ip saddr $gateway tcp dport { 53, 17900 } accept comment "claude_android_bridge_v1"
+insert rule inet claude_egress input iifname "eth0" ip saddr $gateway udp dport 53 accept comment "claude_android_bridge_v1"
+insert rule inet claude_egress output oifname "eth0" ip daddr $gateway tcp sport { 53, 17900 } ct direction reply ct state established accept comment "claude_android_bridge_v1"
+insert rule inet claude_egress output oifname "eth0" ip daddr $gateway udp sport 53 ct direction reply ct state established accept comment "claude_android_bridge_v1"
+RULES
+fi
+install -d -m 0700 -o claude -g claude "$state/android-dns"
+if ! alive android-dns-relay 'UNIX-LISTEN:/run/claude-workspace/android-dns/resolver.sock'; then
+    if [[ -S "$state/android-dns/resolver.sock" ]]; then unlink "$state/android-dns/resolver.sock"; fi
+    nohup setsid ip netns exec claude-work setpriv --reuid=claude --regid=claude --init-groups \
+        --no-new-privs --bounding-set=-all --inh-caps=-all --ambient-caps=-all \
+        /usr/bin/socat "UNIX-LISTEN:$state/android-dns/resolver.sock,fork,user=claude,group=claude,mode=600" \
+        TCP4:127.0.0.1:53,connect-timeout=3 >"$state/android-dns.log" 2>&1 </dev/null 9>&- &
+    printf '%s\n' "$!" >"$state/android-dns-relay.pid"
+fi
+if alive android-ingress 'android-bridge-server.py'; then
+    if [[ ! -r "$state/android-address" || "$(cat "$state/android-address")" != "$address $gateway $bridge_mode" ]]; then
+        kill "$(cat "$state/android-ingress.pid")"
+        sleep 0.2
+    fi
+fi
+if ! alive android-ingress 'android-bridge-server.py'; then
+    nohup setsid /usr/local/libexec/android-bridge-server.py "$address" "$gateway" \
+        >"$state/android-ingress.log" 2>&1 </dev/null 9>&- &
+    printf '%s\n' "$!" >"$state/android-ingress.pid"
+    printf '%s\n' "$address $gateway $bridge_mode" >"$state/android-address"
+fi
+for attempt in {1..30}; do
+    if [[ -S "$state/android-dns/resolver.sock" ]] && ss -lnt | grep -q "$address:17900" && ss -lnu | grep -q "$address:53"; then
+        printf '{"address":"%s","proxyPort":17900,"dnsPort":53,"allowedClient":"%s"}\n' "$address" "$gateway"
+        exit 0
+    fi
+    sleep 0.1
+done
+echo 'The Android bridge did not start; keep the emulator offline.' >&2
+exit 1

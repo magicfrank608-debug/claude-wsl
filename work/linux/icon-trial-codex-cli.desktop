@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Codex CLI
+Icon=/usr/share/icons/Humanity/apps/48/utilities-terminal.svg
+Exec=/usr/local/bin/claude-trial-app codex-cli
+Terminal=false
