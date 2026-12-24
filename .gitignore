@@ -62,3 +62,5 @@ work/linux/*audit*
 work/linux/*.gpg
 work/linux/devservices-my.cnf
 work/linux/settings.json
+work/linux/bidi-ip-client.cjs
+work/linux/claude-desktop-archive-keyring.asc
