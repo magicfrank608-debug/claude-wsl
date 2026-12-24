@@ -43,4 +43,5 @@ try {
     foreach ($name in $published) { Unregister-ScheduledTask -TaskName $name -Confirm:$false }
     throw "Desktop installation stopped with disabled markers. Review $root before retrying. $($_.Exception.Message)"
 }
-Write-Output 'Desktop tasks installed with the remote desktop disabled. The Start-Remote-Desktop launcher enables it.'
+Write-Output 'Desktop tasks installed with the remote desktop disabled. The ProgramData desktop manager enables it.'
+

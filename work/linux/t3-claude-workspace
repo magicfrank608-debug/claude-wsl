@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $(id -un) != claude || $(readlink /proc/self/ns/net) != "$(cat /run/claude-workspace/netns-id)" ]]; then
-    echo 'Start T3 Code through Start-T3-Claude-WSL.cmd.' >&2
+    echo 'Start T3 Code through the PowerShell launcher.' >&2
     exit 1
 fi
 
@@ -90,3 +90,4 @@ for ((attempt=0; attempt<45; attempt++)); do
 done
 echo "T3 Code did not start. See $state/server.log." >&2
 exit 1
+

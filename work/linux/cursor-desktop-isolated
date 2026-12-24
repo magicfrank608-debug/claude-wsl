@@ -25,7 +25,7 @@ def start_time(pid):
     return (Path('/proc') / str(pid) / 'stat').read_text().rsplit(')', 1)[1].split()[19]
 
 if os.geteuid() == 0 or not (STATE / 'netns-id').is_file():
-    fail('Use Desktop-Cursor-WSL.cmd or an isolated workspace terminal.')
+    fail('Use the PowerShell launcher or an isolated workspace terminal.')
 NETNS = (STATE / 'netns-id').read_text().strip()
 if str(Path('/proc/self/ns/net').readlink()) != NETNS:
     fail('The isolated workspace network is required.')
@@ -146,3 +146,4 @@ os.execve('/usr/share/cursor/cursor', ['/usr/share/cursor/cursor',
           '--user-data-dir=' + str(PROFILE), '--password-store=gnome-libsecret',
           '--ozone-platform=x11', '--proxy-server=http://127.0.0.1:3128',
           '--proxy-bypass-list=localhost;127.0.0.1;[::1]'] + arguments, env)
+

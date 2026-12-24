@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 if [[ "$EUID" == 0 || "$(readlink /proc/self/ns/net)" != "$(cat /run/claude-workspace/netns-id)" ]]; then
-    printf 'Use Desktop-Codex-WSL.cmd to open the isolated application.\n' >&2
+    printf 'Use the corresponding PowerShell launcher to open the isolated application.\n' >&2
     exit 1
 fi
 for argument in "$@"; do
@@ -26,3 +26,4 @@ unset WAYLAND_DISPLAY
 /usr/local/bin/claude-input-method
 exec /usr/bin/chatgpt --ozone-platform=x11 --proxy-server=http://127.0.0.1:3128 \
     '--proxy-bypass-list=localhost;127.0.0.1;[::1]' "$@"
+

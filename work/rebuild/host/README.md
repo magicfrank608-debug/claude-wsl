@@ -50,7 +50,7 @@ if (Test-Path -LiteralPath $known) { throw '请核对已有主机记录并手动
 .\Install-DesktopTasks.ps1 -Workspace $workspace
 ~~~
 
-安装器复制四个管理脚本到 %ProgramData%\ClaudeWslDesktop，绑定工作区，注册 Prepare 与 Network 两个登录任务。初始状态为禁用。使用工作区的 Start-Remote-Desktop.cmd 启用，Status-Remote-Desktop.cmd 检查，Stop-Remote-Desktop.cmd 停用。
+安装器复制四个管理脚本到 %ProgramData%\ClaudeWslDesktop，绑定工作区，注册 Prepare 与 Network 两个登录任务。初始状态为禁用。使用 ProgramData 中的桌面管理脚本启用、检查或停用。
 
 复制 templates/WSL-Desktop.rdp.in，扩展名改为 .rdp。将 __TAILSCALE_IPV4__ 替换成 Windows 主机的 Tailscale IPv4，将 __RDP_USER__ 替换成该实例的 RDP 用户。保留端口 3390 和重定向设置，在客户端用 Windows 远程桌面连接并核对新证书。DPAPI 数据和登录凭据由目标机重新生成或输入。
 
@@ -65,4 +65,5 @@ if (Test-Path -LiteralPath $known) { throw '请核对已有主机记录并手动
 在同一 WSL 所有者的管理员 PowerShell 窗口执行；需要安装 Tailscale 时追加 -TailscaleMsi 和 MSI 的绝对路径。该入口将脚本复制到 %ProgramData%\ClaudeWslRemote 并生成新的主机身份。使用该目录中的 Manage-Remote.ps1 执行 Status 和 ConfigureNetwork。远端客户端通过 Setup-Client.ps1 -Action GenerateKeys 生成设备密钥。宿主用 AddClient 登记设备公钥及 Tailscale 地址，用 ExportClient 生成客户资料。远端再从导出目录执行 Setup-Client.ps1 -Action InstallConfig 并核对指纹。
 
 profile/.wslconfig.example 与 profile/.wslgconfig.example 是可选的用户全局配置示例。按目标机资源和显示设备合并所需项目，保留其他发行版使用的设置。
+
 

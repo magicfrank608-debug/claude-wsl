@@ -4,7 +4,7 @@
 
 ## 内容
 
-- 根目录 `.cmd` 文件提供常用入口，负责调用 `outputs/` 中的 PowerShell 脚本
+- 根目录 `.cmd` 文件提供常用 Claude/WSL 入口，负责调用 `outputs/` 中的 PowerShell 脚本
 - `outputs/` 包含 Claude、Cursor、Codex、文件导入和桌面维护脚本
 - `work/linux/` 包含 WSL 内的安装、桌面集成、网络和验证脚本
 - `work/rebuild/` 包含离线重建和发布检查工具
@@ -28,4 +28,5 @@
 ## 许可证
 
 本项目采用 MIT 许可证，详见 [LICENSE](LICENSE)。
+
 

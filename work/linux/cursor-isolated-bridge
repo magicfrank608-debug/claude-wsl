@@ -3,7 +3,8 @@ set -euo pipefail
 [[ $EUID == 0 ]]
 # Read-only health check: never resumes a closed network gate.
 /usr/local/sbin/claude-egress-guard status | /usr/bin/python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if s.get("open") and s.get("monitor_alive") else 1)' || {
-  printf 'Claude-WSL network guard is closed. Use Cursor-Claude-WSL.cmd.\n' >&2
+  printf 'Claude-WSL network guard is closed. Start the isolated Cursor bridge again.\n' >&2
   exit 1
 }
 exec /usr/sbin/ip netns exec claude-work /usr/bin/setpriv --reuid=claude --regid=claude --init-groups --no-new-privs --bounding-set=-all --inh-caps=-all --ambient-caps=-all /usr/bin/socat STDIO TCP4:127.0.0.1:2222,connect-timeout=10
+
