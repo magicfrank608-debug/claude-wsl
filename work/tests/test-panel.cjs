@@ -194,6 +194,57 @@ test('installation saves the proxy, follows the script and verifies the exit', a
   assert.doesNotMatch(JSON.stringify(job), /secret/);
 });
 
+test('a failed application does not ask for the Linux update again', async t => {
+  let last = '== 更新 Linux 环境\n';
+  const f = await fixture(t, { setup: async (root, args, onText) => { onText(last); return { code: 1, out: '', err: '' }; } });
+  const outdated = async () => { await f.request('/api/install', { mode: 'update' }); await settled(f); return (await f.request('/api/environment')).json().guestOutdated; };
+  assert.equal(await outdated(), true, 'the Linux files were not replaced');
+  last += '== 核验固定 IP\n== 安装应用\n没有装上：Firefox\n';
+  assert.equal(await outdated(), false);
+});
+
+test('settings of another folder are offered, taken over and used at once', async t => {
+  const f = await fixture(t, { setup: async (root, args) => { f.calls.push(args.join()); return ok; },
+    checks: async () => ({ ...ok, out: '[{"Name":"旧版文件夹","Ok":false,"Detail":"D:\\\\old","Later":true}]' }) });
+  assert.equal((await f.request('/api/environment')).json().oldCopy, 'D:\\old');
+  assert.equal((await f.request('/api/adopt', {})).json().ok, true);
+  assert.deepEqual(f.calls, ['protect', '-Adopt', 'start']);
+});
+
+test('uninstalling needs a confirmation and an explicit choice about the backup', async t => {
+  const f = await fixture(t, { setup: async (root, args) => { f.calls.push(args.join()); return ok; } });
+  for (const bad of [{}, { confirm: true }, { backup: true }, { confirm: 'yes', backup: true }]) assert.equal((await f.request('/api/uninstall', bad)).status, 400);
+  assert.deepEqual(f.calls, []);
+  for (const backup of [true, false]) {
+    await f.request('/api/uninstall', { confirm: true, backup });
+    assert.match((await settled(f)).steps.at(-1).detail, /再删除这个文件夹/);
+  }
+  assert.deepEqual(f.calls, ['-Uninstall', '-Uninstall,-NoBackup']);
+});
+
+test('windows whose result has to be read stay open', async t => {
+  const seen = [];
+  const f = await fixture(t, { open: (root, name, hold) => seen.push([name, hold]) });
+  for (const name of ['code', 'import-files', 'paste', 'export', 'diagnose']) await f.request('/api/open', { name });
+  assert.deepEqual(seen, [['code', false], ['import-files', true], ['paste', true], ['export', true], ['diagnose', true]]);
+});
+
+test('applications are updated from the page, one operation at a time', async t => {
+  let release;
+  const f = await fixture(t, { updateApps: (root, onText) => new Promise(r => { onText('Get:1 x\n'); release = () => r(ok); }) });
+  const job = (await f.request('/api/update-apps', {})).json();
+  assert.equal(job.steps[0].name, '下载并安装更新');
+  assert.equal((await f.request('/api/apps', {})).status, 409);
+  release();
+  assert.deepEqual((await settled(f)).steps.map(s => s.state), ['done']);
+});
+
+test('errors of Windows PowerShell are shown without the place in the script', async t => {
+  const err = '端口 17897 被占用。\r\n所在位置 C:\\x y\\a.ps1:33 字符: 42\r\n+ ... throw\r\n+     ~~~\r\n    + CategoryInfo          : x\r\n    + FullyQualifiedErrorId : y';
+  const f = await fixture(t, { start: async () => ({ code: 1, out: '', err }) });
+  assert.equal((await f.request('/api/start', {})).json().steps[0].detail, '端口 17897 被占用。');
+});
+
 test('a failing script marks its step and shows the last lines', async t => {
   const f = await fixture(t, { setup: async (root, args, onText) => { onText('== 更新 Linux 环境\nsomething broke\n'); return { code: 1, out: '', err: '' }; } });
   await f.request('/api/install', { mode: 'update' });

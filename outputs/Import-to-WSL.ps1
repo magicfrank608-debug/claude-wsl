@@ -124,7 +124,7 @@ function Select-Source {
         $dialog.Multiselect = $true
     }
     try {
-        if ($dialog.ShowDialog() -ne [Windows.Forms.DialogResult]::OK) { exit 0 }
+        if ($dialog.ShowDialog() -ne [Windows.Forms.DialogResult]::OK) { Write-Host '已取消，没有导入。'; exit 0 }
         if ($Folder) { $dialog.SelectedPath } else { $dialog.FileNames }
     } finally { $dialog.Dispose() }
 }
@@ -224,7 +224,7 @@ try {
     $lines | Where-Object { $_ -clike 'N *' } | ForEach-Object { Write-Host $_.Substring(2) }
     Write-Skipped '没有复制可重新生成的目录，请在 Linux 里重新安装依赖' $omitted
     Write-Skipped '没有复制链接或云端占位文件' $links
-    if ($Project) { Write-Host "启动：.\Claude-WSL code `"$($items[0].Name)`"" }
+    if ($Project) { Write-Host ('在界面点“启动 Claude Code”，就能选择 {0}。' -f $items[0].Name) }
     try {
         Add-Type -AssemblyName System.Windows.Forms
         [Windows.Forms.Clipboard]::SetText($paths -join "`n")

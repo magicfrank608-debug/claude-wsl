@@ -240,6 +240,32 @@ try {
         & wsl.exe --unregister Claude-Other
     }
 
+    if ($Case -eq 'new') {
+        Step 'a new version in another folder takes over'
+        Invoke-Launcher 'Init'
+        $copy = Join-Path $scratch 'new folder'
+        $null = New-Item -ItemType Directory -Path (Join-Path $copy 'runtime')
+        foreach ($item in 'outputs', 'panel', 'work', 'Claude-WSL.cmd') { Copy-Item -LiteralPath (Join-Path $root $item) -Destination $copy -Recurse }
+        foreach ($item in 'prepare-proxy.cjs', 'subscription.cjs', 'clash-groups.cjs', 'vendor', 'node') { Copy-Item -LiteralPath (Join-Path $root "runtime/$item") -Destination (Join-Path $copy 'runtime') -Recurse }
+        $newProxy = Join-Path $copy 'runtime\proxy\mihomo.exe'
+        & (Join-Path $copy 'outputs/Setup.ps1') -Adopt
+        Confirm-That ($LASTEXITCODE -eq 0 -and (Get-NetFirewallRule -Name Claude-WSL-Proxy | Get-NetFirewallApplicationFilter).Program -eq $newProxy) 'settings and firewall rule moved'
+        & (Join-Path $copy 'outputs/Start-Claude-WSL.ps1') -Mode Init
+        Confirm-That ($LASTEXITCODE -eq 0) 'the new folder opens the verified exit'
+        $owner = (Get-Process -Id (Get-NetTCPConnection -State Listen -LocalPort 17897).OwningProcess).Path
+        Confirm-That ($owner -eq $newProxy) "its proxy replaced the old one: $owner"
+
+        Step 'uninstall'
+        & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/projects/keep.txt
+        & (Join-Path $copy 'outputs/Setup.ps1') -Uninstall -Yes
+        Confirm-That ($LASTEXITCODE -eq 0) 'it ends without an error'
+        Confirm-That (@(& wsl.exe --list --quiet | ForEach-Object { $_.Trim() }) -notcontains 'Claude-WSL') 'the distribution is gone'
+        Confirm-That (!(Get-NetFirewallRule -Name Claude-WSL-Proxy -ErrorAction SilentlyContinue)) 'the firewall rule is gone'
+        Confirm-That (!(Test-Path -LiteralPath (Split-Path -Parent $newProxy))) 'the proxy and its settings are gone'
+        $archive = (Get-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'Claude-WSL-Backup/pending.json') -Raw | ConvertFrom-Json).archive
+        Confirm-That ((& tar.exe -tzf $archive) -contains 'projects/keep.txt') 'personal files are in the backup'
+    }
+
     if ($Case -eq 'maintain') {
         Step 'one-command reinstallation'
         & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/projects/keep.txt

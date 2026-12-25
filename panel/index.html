@@ -61,6 +61,10 @@ dialog::backdrop{background:#0008}dialog p{margin:10px 0}
   <div class="head"><div><p id="newsText"></p><p class="dim" id="newsHint"></p></div><button type="button" class="main" id="newsGo"></button></div>
 </section>
 
+<section id="old" hidden>
+  <div class="head"><div><p>找到了以前用的 Claude-WSL</p><p class="dim" id="oldText"></p></div><button type="button" class="main" id="adopt">沿用旧版设置</button></div>
+</section>
+
 <section aria-labelledby="verdict">
   <div class="head">
     <div aria-live="polite"><p id="verdict">正在读取状态…</p><p id="why" class="dim"></p></div>
@@ -129,7 +133,16 @@ dialog::backdrop{background:#0008}dialog p{margin:10px 0}
     <button type="button" id="update" hidden>更新</button>
     <button type="button" id="apps" hidden>重新安装应用</button>
     <button type="button" id="shortcut">创建桌面快捷方式</button>
+  </div>
+</section>
+<section>
+  <h2>维护</h2>
+  <p class="dim">出错时点“生成诊断报告”。报告保存在“下载”文件夹，密码、订阅链接和公网 IP 会自动去掉，不会上传。</p>
+  <div class="actions gap">
+    <button type="button" id="diagnose">生成诊断报告</button>
+    <button type="button" id="updateApps" hidden>更新应用和系统补丁</button>
     <button type="button" id="reinstall" class="danger" hidden>删除并重新安装…</button>
+    <button type="button" id="uninstall" class="danger" hidden>卸载…</button>
   </div>
 </section>
 <p id="message" role="status"></p>
@@ -142,6 +155,14 @@ dialog::backdrop{background:#0008}dialog p{margin:10px 0}
   <p class="dim">备份含登录信息，保存在 %LOCALAPPDATA%\Claude-WSL-Backup。确认新环境正常后，请自行删除。</p>
   <label class="check"><input type="checkbox" id="askOk">我已保存工作，可以删除旧环境</label>
   <div class="actions end"><button type="button" id="askNo">取消</button><button type="button" class="danger" id="askYes" disabled>删除并重新安装</button></div>
+</dialog>
+<dialog id="remove" aria-labelledby="removeTitle">
+  <h2 id="removeTitle">卸载 Claude-WSL</h2>
+  <p>会删除 Linux 环境和里面的所有程序、代理设置、防火墙规则和桌面快捷方式。最后会请求管理员权限，请点“是”。</p>
+  <label class="check"><input type="checkbox" id="removeBackup" checked><span>先备份项目、Claude 登录状态、Git 和 SSH 设置<small>保存在 %LOCALAPPDATA%\Claude-WSL-Backup，里面有登录信息。以后重新安装时会自动恢复。</small></span></label>
+  <p class="bad">没有备份的文件会永久丢失，例如下载目录和数据库。以前的备份不会删除。</p>
+  <label class="check"><input type="checkbox" id="removeOk">我已保存工作，可以卸载</label>
+  <div class="actions end"><button type="button" id="removeNo">取消</button><button type="button" class="danger" id="removeYes" disabled>卸载</button></div>
 </dialog>
 </main>
 
@@ -176,7 +197,8 @@ const REASONS = {
   exit_changed: '出口 IP 刚更换，等待核验。', check_unanswered: '有一次检测没有响应，正在重试。', invalid_proxy_configuration: '代理配置无效或启动失败。',
   monitor_error: '守卫监控出错，点“恢复网络”重试。', preflight_error: '启动前检查出错，点“恢复网络”重试。',
 };
-let busy = false, dead = false, egressTouched = false, env = null, setupSeen = false, sub = null, wantedNode = '', wantedExit = '';
+// egressTouched: the field differs from the saved address, so the status must not replace it. egressTyped: by hand.
+let busy = false, dead = false, egressTouched = false, egressTyped = false, lastServer = '', env = null, setupSeen = false, sub = null, wantedNode = '', wantedExit = '';
 
 async function api(name, data) {
   const r = await fetch('/api/' + name, { method: data ? 'POST' : 'GET', headers: { 'X-Panel-Token': token }, body: data && JSON.stringify(data) });
@@ -242,7 +264,7 @@ function showJob(job) {
   $('bar').hidden = !job.running || job.percent == null;
   $('bar').value = job.percent ?? 0;
   const log = job.log || [];
-  $('now').textContent = job.running && log.length ? log.at(-1).replace(/^== /, '').slice(0, 160) : '';
+  $('now').textContent = job.running ? (log.length ? log.at(-1).replace(/^== /, '').slice(0, 160) : '') : job.ok ? '' : '看不懂原因？点最下面的“生成诊断报告”，再把报告发给帮你的人。';
   $('logBox').hidden = !log.length;
   if ($('logBox').open) $('log').textContent = log.join('\n');
 }
@@ -253,7 +275,9 @@ function buttons(s = last) {
   const missing = s?.distro === 'missing', there = ['running', 'stopped'].includes(s?.distro);
   const unfinished = Boolean(env?.unfinished), usable = there && !unfinished;
   $('update').hidden = $('reinstall').hidden = !there;
-  $('netActions').hidden = $('proxyActions').hidden = $('apps').hidden = !usable;
+  // Settings and the proxy program can also be left without a distribution.
+  $('uninstall').hidden = !there && !(missing && s.proxyBinary);
+  $('netActions').hidden = $('proxyActions').hidden = $('apps').hidden = $('updateApps').hidden = !usable;
   $('update').textContent = unfinished ? '继续安装' : unknown() ? '更新或继续安装' : '更新';
   $('update').className = unfinished ? 'main' : '';
   $('install').hidden = !missing;
@@ -261,6 +285,7 @@ function buttons(s = last) {
   $('close').disabled = $('stop').disabled = locked || s.distro !== 'running';
   $('install').disabled = $('update').disabled = $('reinstall').disabled = locked || !env || !ready();
   $('apps').disabled = locked || !s.protected;
+  $('updateApps').disabled = $('uninstall').disabled = $('adopt').disabled = locked;
   $('newsGo').disabled = $('check').disabled = locked;
   $('subLoad').disabled = $('verge').disabled = $('pick').disabled = $('subUpdate').disabled = locked;
   $('launch').hidden = !usable;
@@ -357,6 +382,8 @@ async function loadEnvironment() {
     }));
     return row;
   }));
+  $('old').hidden = !env.oldCopy;
+  $('oldText').textContent = env.oldCopy ? `在 ${env.oldCopy}。沿用后不用重新填写代理，旧版的代理程序会换成这里的。会请求管理员权限；正在运行的 Claude 会断线几秒。` : '';
   showUpdate();
   const have = env.installed, fresh = env.distro === 'missing' || Boolean(env.unfinished);
   $('partsHint').textContent = fresh ? '不确定就保持默认，以后随时可以添加。' : unknown() ? '没有找到安装记录。可能上次没有装完，也可能是旧版。点“更新或继续安装”会自动判断。' : have ? '勾选要添加的内容，再点“更新”。已安装的内容会一起更新。' : '这是旧版安装的环境。点“更新”会升级并识别已有内容。';
@@ -371,7 +398,7 @@ async function loadEnvironment() {
     return label;
   }));
   $('launch').replaceChildren(...LAUNCH.filter(l => !have ? l[2] === 'core' : have.includes(l[2])).map(([name, text, , kind]) => button(text, kind || '', async () => {
-    if ((await act('open', { name }))?.ok) say(name === 'paste' || name === 'export' ? '请看弹出的窗口。' : name.startsWith('import') ? '请在弹出的窗口中选择。导入后的位置会显示在那个窗口里。' : '正在打开，第一次可能需要半分钟。', 'ok');
+    if ((await act('open', { name }))?.ok) say(name === 'paste' || name === 'export' ? '请看弹出的窗口。' : name.startsWith('import') ? '请在弹出的窗口中选择。导入后的位置会显示在黑色窗口里，看完按任意键关闭。' : '正在打开，第一次可能需要半分钟。', 'ok');
   })));
   last ? showStatus(last) : buttons();
 }
@@ -420,6 +447,22 @@ async function loadUpdate(now) {
 }
 $('check').onclick = () => loadUpdate(true);
 $('apps').onclick = () => act('apps');
+$('updateApps').onclick = () => { if (confirm('会更新 Ubuntu 安全补丁、Node.js、Firefox 和 Claude Desktop，可能需要几分钟。请先保存工作，并关闭 Linux 里的 Firefox、Claude Desktop 和 ChatGPT。继续？')) act('update-apps'); };
+$('diagnose').onclick = async () => { if ((await act('open', { name: 'diagnose' }))?.ok) say('请看弹出的黑色窗口，大约需要一分钟。完成后会自动打开报告。', 'ok'); };
+$('adopt').onclick = async () => {
+  const r = await act('adopt');
+  if (!r) return;
+  await loadConfig().catch(() => {}); await loadEnvironment();
+  r.ok ? say('已沿用旧版设置。确认一切正常后，可以删除旧文件夹。', 'ok') : say('没有完成，请看上方的失败步骤。', 'bad');
+};
+$('uninstall').onclick = () => { $('removeOk').checked = false; $('removeBackup').checked = true; $('removeYes').disabled = true; $('remove').showModal(); };
+$('removeOk').onchange = () => { $('removeYes').disabled = !$('removeOk').checked; };
+$('removeNo').onclick = () => $('remove').close();
+$('removeYes').onclick = async () => {
+  $('remove').close();
+  if (!await act('uninstall', { confirm: true, backup: $('removeBackup').checked })) return;
+  setupSeen = true; F.egress.value = ''; egressTouched = egressTyped = false; scrollTo({ top: 0, behavior: 'smooth' });
+};
 $('shortcut').onclick = async () => { if ((await act('shortcut'))?.ok) say('桌面上已有“Claude-WSL”图标，以后双击它打开。', 'ok'); };
 $('reinstall').onclick = async () => { if (!await loaded() || !input()) return; $('askOk').checked = false; $('askYes').disabled = true; $('ask').showModal(); };
 $('askOk').onchange = () => { $('askYes').disabled = !$('askOk').checked; };
@@ -454,9 +497,19 @@ $('paste').oninput = () => {
   if (!p) return say('没认出这串信息。请对照供应商页面，在下面逐项填写。', 'wait');
   F.xServer.value = p.host; F.xPort.value = p.port; F.xUser.value = p.user; F.xPass.value = p.pass;
   if (p.type) F.xType.value = p.type;
-  $('paste').value = ''; suggest(); say('已自动填好，请核对一遍。', 'ok');
+  $('paste').value = '';
+  suggest() ? say('已自动填好，请核对一遍。', 'ok') : say('代理已填好，但“最终出口 IP”没有改。如果固定 IP 也换了，请一起改。', 'wait');
 };
-function suggest() { if (kind() === 'proxy' && !egressTouched && IP.test(F.xServer.value.trim()) && (!last?.guard || last.distro === 'missing' || !F.egress.value)) F.egress.value = F.xServer.value.trim(); }
+// The exit address follows the proxy address as long as the two were the same. Returns false when they
+// may differ on purpose, because then only the user knows the new one.
+function suggest() {
+  const server = F.xServer.value.trim(), now = F.egress.value.trim();
+  if (kind() !== 'proxy' || !IP.test(server) || server === now) return true;
+  if (now && (egressTyped || now !== lastServer)) return server === lastServer;
+  F.egress.value = lastServer = server;
+  egressTouched = true;
+  return true;
+}
 
 function addNode(n = { type: 'socks5', extra: {} }) {
   const el = $('nodeTpl').content.firstElementChild.cloneNode(true);
@@ -500,7 +553,7 @@ async function loadConfig() {
   F.exitKind.value = wantedExit ? 'subscription' : 'proxy';
   showSubscription();
   const x = c.exit?.type === 'subscription' ? {} : c.exit || {};
-  F.xType.value = x.type ?? 'socks5'; F.xServer.value = x.server ?? ''; F.xPort.value = x.port ?? ''; F.xUser.value = x.username ?? '';
+  F.xType.value = x.type ?? 'socks5'; F.xServer.value = lastServer = x.server ?? ''; F.xPort.value = x.port ?? ''; F.xUser.value = x.username ?? '';
   F.xPass.value = ''; F.xPass.placeholder = x.hasPassword ? '已保存，留空则不变' : '';
   if (c.error) say('现有配置无法读取：' + c.error + ' 保存后会覆盖它。', 'bad');
 }
@@ -528,7 +581,7 @@ $('start').onclick = () => act('start');
 $('close').onclick = () => act('close');
 $('stop').onclick = () => { if (confirm('会关闭 Claude-WSL 里的所有程序，未保存的工作会丢失。继续？')) act('stop'); };
 $('add').onclick = () => addNode().querySelector('input').focus();
-F.egress.oninput = () => { egressTouched = true; };
+F.egress.oninput = () => { egressTouched = egressTyped = true; };
 F.xServer.onchange = suggest;
 $('logBox').ontoggle = () => showJob(last?.job);
 function input() { try { return collect(); } catch (e) { say(e.message, 'bad'); } }
@@ -541,7 +594,7 @@ form.onsubmit = async e => {
   if (!d) return;
   const r = await act('apply', d);
   if (!r) return;
-  if (r.steps.some(s => s.name === '写入代理配置' && s.state === 'done')) { egressTouched = !r.ok; await loadConfig().catch(() => {}); }
+  if (r.steps.some(s => s.name === '写入代理配置' && s.state === 'done')) { egressTouched = !r.ok; egressTyped &&= !r.ok; await loadConfig().catch(() => {}); }
   r.ok ? say('已完成，详情见上方。', 'ok') : say('没有完成，请看上方的失败步骤。核验通过前不会放行网络。', 'bad');
 };
 loadConfig().catch(e => say(e.message, 'bad'));

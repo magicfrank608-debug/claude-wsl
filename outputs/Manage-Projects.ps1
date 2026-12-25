@@ -104,6 +104,7 @@ try {
     Move-Item -LiteralPath "$target.partial" -Destination $target
     if ($errors.Result.Trim()) { Write-Host $errors.Result.Trim() -ForegroundColor Yellow }
     Write-Host "已导出到 $target" -ForegroundColor Green
+    if ($env:CLAUDE_WSL_HOLD) { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('/select,"' + $target + '"') }
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red
     exit 1

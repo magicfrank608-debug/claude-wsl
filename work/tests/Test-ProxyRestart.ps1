@@ -21,6 +21,7 @@ if ($ConcurrentFixture) {
 $private = Join-Path $scratch 'runtime/proxy'
 $exe = Join-Path $private 'mihomo.exe'
 $output = Join-Path $scratch 'outputs'
+$oldExe = Join-Path $scratch 'old/runtime/proxy/mihomo.exe'.Replace('/', '\')  # A copy in another folder
 $entry = Join-Path $output 'Start-Claude-WSL.ps1'
 $utf8 = [Text.UTF8Encoding]::new($false)
 $gateway = '192.0.2.1'
@@ -33,7 +34,7 @@ function Save-Json($file, $data) {
     [IO.File]::WriteAllText((Join-Path $private $file), ($data | ConvertTo-Json -Compress), $utf8)
 }
 function Get-FixtureProxies {
-    Get-Process -Name mihomo -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
+    Get-Process -Name mihomo -ErrorAction SilentlyContinue | Where-Object { $_.Path -in $exe, $oldExe }
 }
 function wsl.exe {
     $global:LASTEXITCODE = 0
@@ -53,7 +54,7 @@ function Get-NetTCPConnection {
     if ($LocalPort -ne 17897) { throw 'Unexpected port in test' }
     if ($foreign) { [pscustomobject]@{OwningProcess=$PID; LocalAddress=$gateway}; return }
     foreach ($p in Get-FixtureProxies) {
-        $bound = Join-Path $private ('listener-' + $p.Id)
+        $bound = Join-Path (Split-Path -Parent $p.Path) ('listener-' + $p.Id)
         # Windows reuses process numbers, so a marker older than the process belongs to an earlier one.
         if ([IO.File]::Exists($bound) -and [IO.File]::GetLastWriteTimeUtc($bound) -ge $p.StartTime.ToUniversalTime()) {
             [pscustomobject]@{OwningProcess=$p.Id; LocalAddress=[IO.File]::ReadAllText($bound)}
@@ -64,7 +65,7 @@ function Stop-Process {
     param($Id, $InputObject, [switch]$Force)
     if ($InputObject) { $Id = $InputObject.Id }
     $p = Get-Process -Id $Id
-    if ($p.Path -ne $exe) { throw 'TEST: attempted to stop a foreign process' }
+    if ($p.Path -notin $exe, $oldExe) { throw 'TEST: attempted to stop a foreign process' }
     Microsoft.PowerShell.Management\Stop-Process -InputObject $p -Force:$Force
     $calls.Add('stop')
 }
@@ -225,6 +226,21 @@ class ProxyDouble {
     $other.startTimeUtcTicks = '1'
     Save-Json 'applied-config.json' $other
     Confirm-Restart 'reused PID with different start time' $previous
+
+    Get-FixtureProxies | ForEach-Object { Stop-Process -Id $_.Id; $null = $_.WaitForExit(5000) }
+    $oldFolder = Split-Path -Parent $oldExe
+    $null = [IO.Directory]::CreateDirectory($oldFolder)
+    Copy-Item -LiteralPath $exe -Destination $oldExe
+    Copy-Item -LiteralPath (Join-Path $private 'config.yaml') -Destination $oldFolder
+    $old = Start-Process -FilePath $oldExe -WindowStyle Hidden -PassThru -ArgumentList @('-f', ('"' + (Join-Path $oldFolder 'config.yaml') + '"'))
+    for ($i = 0; $i -lt 100 -and !(Get-NetTCPConnection -LocalPort 17897); $i++) { Start-Sleep -Milliseconds 50 }
+    $settings = Join-Path $private 'exit.json'
+    Move-Item -LiteralPath $settings -Destination "$settings.off"
+    Invoke-Fixture 'new folder without settings' -ShouldFail
+    if ($calls.Count -or (Current-Id) -ne $old.Id) { throw 'A folder without settings disturbed the running proxy' }
+    Move-Item -LiteralPath "$settings.off" -Destination $settings
+    Confirm-Restart 'proxy of another folder' $old.Id
+    if ((Get-Process -Id (Current-Id)).Path -ne $exe) { throw 'The proxy of the other folder still runs' }
 
     $previous = Current-Id
     $foreign = $true

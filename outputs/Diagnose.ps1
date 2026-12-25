@@ -782,7 +782,7 @@ function Get-Findings {
     if ($facts['Firewall'] -eq 'missing' -and $facts['File_mihomo.exe']) { '缺少防火墙规则，WSL 可能连不上代理。' }
     if ($facts['Firewall'] -in 'elsewhere', 'disabled') { '防火墙规则已停用，或指向另一个文件夹。' }
     if ($facts['FirewallBlocks'] -gt 0) { 'Windows 防火墙有规则在阻止专用代理。' }
-    if ($facts['PhysicalRoute'] -eq $false) { '没有找到物理网卡的默认路由，启动器会报 “No active physical IPv4 route was found”。' }
+    if ($facts['PhysicalRoute'] -eq $false) { '没有找到物理网卡的默认路由，启动器会报“这台电脑没有连上网络”。' }
     if ($facts['Listener'] -eq 'foreign') { '端口 17897 被别的程序，或另一个文件夹里的代理占用。' }
     if ($facts['Listener'] -eq 'none' -and $facts['DistroRunning'] -and $facts['File_config.yaml']) { '发行版在运行，但专用代理没有运行。' }
     if ($facts['Listener'] -eq 'ours' -and $g.gateway -and $facts['ListenerAddress'] -ne $g.gateway) { '专用代理监听的地址和 WSL 的网关不一致。' }

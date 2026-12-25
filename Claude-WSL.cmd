@@ -30,6 +30,7 @@ if /I "%command%"=="update-desktop" goto update_desktop
 if /I "%command%"=="setup" goto setup
 if /I "%command%"=="reinstall" goto reinstall
 if /I "%command%"=="check" goto check
+if /I "%command%"=="uninstall" goto uninstall
 if /I "%command%"=="diagnose" goto diagnose
 if /I "%command%"=="install-apps" goto install_apps
 if /I "%command%"=="panel" goto panel
@@ -71,6 +72,9 @@ pause
 exit /b 1
 :reinstall
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0outputs\Setup.ps1" -Reinstall
+goto finish
+:uninstall
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0outputs\Setup.ps1" -Uninstall
 goto finish
 :check
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0outputs\Setup.ps1" -CheckOnly
@@ -131,6 +135,7 @@ echo.
 echo Set up
 echo   setup, panel    Open the control panel: install, update, proxy and fixed IP (default)
 echo   reinstall       The same without the panel: back up, delete, install and restore
+echo   uninstall       Back up personal files, then remove everything
 echo   check           Check this computer without changing anything
 echo   install-apps    Install Claude Code and the selected applications
 echo.
@@ -160,5 +165,7 @@ echo   stop            Stop Claude-WSL and its proxy
 exit /b 0
 :finish
 set "result=%errorlevel%"
-if not "%result%"=="0" pause
+if not "%result%"=="0" pause & exit /b %result%
+rem Set by the panel for windows whose result has to be read.
+if defined CLAUDE_WSL_HOLD pause
 exit /b %result%

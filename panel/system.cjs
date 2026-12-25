@@ -54,9 +54,12 @@ module.exports = {
   setup: (root, args, onText) => run(POWERSHELL, script(root, ['-Yes', ...args]), { timeout: 2 * 3600 * 1000, onText }),
   installApps: (root, onText) => run(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
     path.join(root, 'outputs', 'Start-Claude-WSL.ps1'), '-Mode', 'InstallApps'], { timeout: 3600 * 1000, onText }),
+  updateApps: (root, onText) => run(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+    path.join(root, 'outputs', 'Start-WSL-Maintenance.ps1'), '-Mode', 'UpdateApps'], { timeout: 3600 * 1000, onText }),
   // Programs get a console of their own, so they outlive the panel.
-  open: (root, name) => spawn(path.join(system32, 'cmd.exe'), ['/d', '/s', '/c', `"start "Claude-WSL" cmd.exe /d /s /c ""${path.join(root, 'Claude-WSL.cmd')}" ${name}""`],
-    { stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).on('error', () => {}),
+  // hold keeps the window open after success, for results that have to be read.
+  open: (root, name, hold = false) => spawn(path.join(system32, 'cmd.exe'), ['/d', '/s', '/c', `"start "Claude-WSL" cmd.exe /d /s /c ""${path.join(root, 'Claude-WSL.cmd')}" ${name}""`],
+    { stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true, env: { ...process.env, ...(hold ? { CLAUDE_WSL_HOLD: '1' } : {}) } }).on('error', () => {}),
   assist: (root, what) => run(POWERSHELL, ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'outputs', 'Assist.ps1'), what], { timeout: 1800 * 1000 }),
   // Starts the distribution. "complete" as in Test-Installed of Setup.ps1, then the components.
   guestState: () => guest(['/bin/bash', '-c', 'if test -x ' + GUARD + ' && grep -q claude-egress-guard /etc/wsl.conf; then echo complete; cat /var/lib/claude-workstation-rebuild/components.json 2>/dev/null; else echo unfinished; fi; exit 0'], { timeout: 60000 }),
