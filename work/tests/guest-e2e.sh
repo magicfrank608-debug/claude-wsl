@@ -113,7 +113,7 @@ expect 'closes on a wrong address' False egress_check_failed False
 reply 8.8.8.8
 $guard close manual_close; sleep 12
 $guard explain | grep -q 手动断网; echo 'ok   the reason is explained'
-workspace run claude-egress-line | grep -q 手动断网; echo 'ok   the status line explains it inside'
+runuser -u claude -- claude-egress-line | grep -q 手动断网; echo 'ok   the status line explains it inside'
 expect 'stays closed after a manual close' False manual_close False
 workspace init >/dev/null
 expect 'resumes on request' True verified True

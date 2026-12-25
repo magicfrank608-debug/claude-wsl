@@ -118,7 +118,9 @@ try {
     [IO.File]::WriteAllText((Join-Path $project 'node_modules/x/y.js'), 'y')
     $null = New-Item -ItemType Junction -Path (Join-Path $project 'linked') -Target (Join-Path $project 'real')
     Invoke-Script 'Import-to-WSL.ps1' @('-Project', '-Path', $project)
-    Invoke-Launcher 'Run' @('/bin/bash', '-c', 'cd "$HOME/projects/demo app" && test "$(./run.sh)" = "it runs" && test -z "$(git status --porcelain)" && test ! -e node_modules && test ! -e linked')
+    # Windows PowerShell drops double quotes inside arguments, so there are none.
+    Invoke-Launcher 'Run' @('/bin/bash', '-c',
+        'cd ~/projects/demo\ app && ./run.sh | grep -qx ''it runs'' && git status --porcelain | wc -l | grep -qx 0 && test ! -e node_modules && test ! -e linked')
     Write-Host 'ok   a project with a junction and node_modules arrives ready to use'
     Invoke-Script 'Manage-Projects.ps1' @('-Action', 'Export', '-Name', 'demo app', '-Destination', $scratch)
     $zip = Get-ChildItem -LiteralPath $scratch -Filter 'demo app-*.zip' | Select-Object -Last 1

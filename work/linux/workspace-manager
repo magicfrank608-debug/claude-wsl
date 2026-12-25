@@ -26,6 +26,11 @@ alive() {
     grep -azq "$2" "/proc/$pid/cmdline"
 }
 
+# WSL can leave this file missing. "ip netns exec" needs it as a mount point for the namespace's own.
+if [[ ! -e /etc/resolv.conf ]]; then
+    rm -f -- /etc/resolv.conf
+    cp /etc/netns/$namespace/resolv.conf /etc/resolv.conf
+fi
 if [[ -e "/run/netns/$namespace" && "$(stat -f -c %T "/run/netns/$namespace")" != nsfs ]]; then
     unlink "/run/netns/$namespace"
 fi
