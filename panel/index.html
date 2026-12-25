@@ -127,7 +127,7 @@ function probeText(p) { return new URL(p.endpoint).hostname + '：' + (p.ip || '
 
 function showStatus(s) {
   const g = s.guard, rows = [];
-  if (s.distro === 'missing') verdict('未安装 Claude-WSL', 'wait', '先运行 Claude-WSL.cmd setup 安装。也可以先在这里保存代理配置。');
+  if (s.distro === 'missing') verdict('未安装 Claude-WSL', 'wait', '先运行 .\\Claude-WSL setup 安装。也可以先在这里保存代理配置。');
   else if (s.distro === 'stopped') verdict('未运行', 'wait', '点“恢复网络”启动代理并核验出口。');
   else if (!g) verdict('无法读取守卫状态', 'bad', s.guardError || '');
   else if (s.protected) verdict('出口已锁定', 'ok', REASONS.verified);
@@ -219,7 +219,7 @@ async function poll() {
   if (polling || dead || document.hidden) return;
   polling = true;
   try { showStatus(await api('status')); }
-  catch (e) { last = null; buttons(); verdict(dead ? '会话已失效' : '面板已退出', 'bad', dead ? e.message : '重新运行 Claude-WSL.cmd panel。守卫不受影响。'); }
+  catch (e) { last = null; buttons(); verdict(dead ? '会话已失效' : '面板已退出', 'bad', dead ? e.message : '重新运行 .\\Claude-WSL panel。守卫不受影响。'); }
   finally { polling = false; }
 }
 async function act(name, data = {}) {

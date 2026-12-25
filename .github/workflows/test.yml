@@ -30,12 +30,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Empty: a new installation. Otherwise: update from this older commit.
-        from: ['', 74529c9]
+        # From nothing, or from an installation of the first public version.
+        case: [new, update, replace]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
-        if: matrix.from
+        if: matrix.case != 'new'
         with:
           repository: ya-hu666/claude-wsl
           ref: 74529c97344c90125c3c8c53e6b2e7aa6d5a2ad2
@@ -54,7 +54,7 @@ jobs:
           Move-Item "$env:RUNNER_TEMP\mihomo\*.exe" "$env:RUNNER_TEMP\mihomo.exe"
       - name: Set up, connect, import, install and run in Windows PowerShell 5.1
         shell: cmd
-        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Windows.ps1 -Image "%RUNNER_TEMP%\ubuntu.wsl" -Mihomo "%RUNNER_TEMP%\mihomo.exe" ${{ matrix.from && '-OldSource "%CD%\old"' || '-Add desktop,ssh' }}
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Windows.ps1 -Image "%RUNNER_TEMP%\ubuntu.wsl" -Mihomo "%RUNNER_TEMP%\mihomo.exe" ${{ fromJSON('{"new":"-Add desktop,ssh","update":"-OldSource old","replace":"-OldSource old -Reinstall"}')[matrix.case] }}
       - name: Diagnostics
         if: failure()
         shell: pwsh

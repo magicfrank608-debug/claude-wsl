@@ -20,12 +20,13 @@ if /I "%command%"=="update" goto update
 if /I "%command%"=="update-desktop" goto update_desktop
 
 if /I "%command%"=="setup" goto setup
+if /I "%command%"=="reinstall" goto reinstall
 if /I "%command%"=="check" goto check
 if /I "%command%"=="install-apps" goto install_apps
 if /I "%command%"=="panel" node.exe "%~dp0panel\server.cjs" & exit /b
 
 echo Unknown command: %command%
-echo Run Claude-WSL.cmd help for available commands.
+echo Run .\Claude-WSL help for available commands.
 exit /b 2
 
 :shell
@@ -48,6 +49,9 @@ call :launch_start Stop
 exit /b %errorlevel%
 :setup
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0outputs\Setup.ps1"
+goto finish
+:reinstall
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0outputs\Setup.ps1" -Reinstall
 goto finish
 :check
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0outputs\Setup.ps1" -CheckOnly
@@ -83,10 +87,11 @@ goto :eof
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0outputs\Start-Claude-WSL.ps1" -Mode Run -Command %*
 goto :eof
 :help
-echo Usage: Claude-WSL.cmd [command]
+echo Usage: .\Claude-WSL [command]
 echo.
 echo Set up
 echo   setup           Install, update or add components
+echo   reinstall       Back up, delete the old version, install and restore
 echo   check           Check this computer without changing anything
 echo   panel           Configure the proxy and the fixed exit
 echo   install-apps    Install Claude Code and the selected applications

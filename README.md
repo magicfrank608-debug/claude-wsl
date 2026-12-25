@@ -12,55 +12,37 @@ Claude Code / 浏览器 → 只有回环的网络空间 → 出口守卫 → mih
 
 ## 安装
 
-需要 x64 Windows、WSL 2（NAT 网络模式）、Node.js 18.16 以上，以及一个固定 IP 的 SOCKS5 或 HTTP 代理。
+需要 x64 Windows、[WSL 2](https://learn.microsoft.com/windows/wsl/install)（NAT 网络模式）、[Node.js](https://nodejs.org) 18.16 以上、Git，以及一个固定 IP 的 SOCKS5 或 HTTP 代理。在 PowerShell 里运行：
 
-1. 准备两个文件：Ubuntu 24.04 的 WSL 镜像（[releases.ubuntu.com/noble](https://releases.ubuntu.com/noble/)，`.wsl` 文件）和 Windows x64 版 [mihomo](https://github.com/MetaCubeX/mihomo/releases)。
-2. 克隆本仓库，运行 `Claude-WSL.cmd check`。它只检查，不改动任何东西。
-3. 运行 `Claude-WSL.cmd setup`，按提示选择组件和文件。
-4. 运行 `Claude-WSL.cmd panel`，填写代理，点“保存并应用”。
-5. 运行 `Claude-WSL.cmd install-apps`，经固定出口下载所选组件的应用。
-6. 运行 `Claude-WSL.cmd code`。
-
-`setup` 会请求一次管理员权限，用来添加防火墙规则，让 WSL 能访问专用代理。安装 Ubuntu 软件包时还没有固定出口，这一步使用 Windows 的普通网络。
-
-## 从旧版升级
-
-1. 保存 WSL 里的工作，备份整个发行版：`wsl --export Claude-WSL claude-wsl-backup.tar`。
-2. 在原来的仓库目录更新代码。`runtime/proxy/` 里的代理配置和 mihomo 会保留。
-3. 运行 `Claude-WSL.cmd setup`。询问组件时直接回车，只更新已有的部分。
-4. 运行 `Claude-WSL.cmd panel`，点“恢复网络”，确认显示“出口已锁定”。
-
-项目文件、登录状态和主目录里改过的配置都会保留。被替换的系统文件会先存到发行版内的 `/var/backups/claude-wsl`。
-
-## 删除旧版重新安装
-
-`wsl --unregister` 会永久删除发行版里的全部文件，包括项目和登录状态。先备份项目：
-
-```bat
-cmd /c "wsl -d Claude-WSL -u claude --exec tar -czf - -C /home/claude projects > claude-projects.tar.gz"
+```powershell
+git clone https://github.com/magicfrank608-debug/claude-wsl; cd claude-wsl; .\Claude-WSL setup
 ```
 
-确认文件大小正常后，在项目目录运行：
+它会下载 Ubuntu 和 mihomo 并核对校验值，安装完成后打开控制面板。填好代理、核验通过后，会自动装好 Claude Code 和所选组件的应用。之后用 `.\Claude-WSL code` 启动。
 
-```bat
-Claude-WSL.cmd stop
-wsl --unregister Claude-WSL
-wsl --shutdown
+过程中会请求一次管理员权限，用来添加防火墙规则，让 WSL 能访问专用代理。固定出口可用之前的下载使用 Windows 的普通网络。`.\Claude-WSL check` 只检查环境，不改动任何东西。
+
+## 更新
+
+在原来的项目目录里选一条运行。代理配置都会保留。
+
+**升级**，保留现有环境：
+
+```powershell
+git pull --rebase https://github.com/magicfrank608-debug/claude-wsl main; .\Claude-WSL setup
 ```
 
-`wsl --shutdown` 会关闭所有 WSL 发行版，包括 Docker Desktop，请先保存其中的工作。这一步用来清除残留的断网规则，否则新装的环境无法联网。
+**重装**，删除旧版后全新安装：
 
-更新代码后按“安装”一节重新运行 `Claude-WSL.cmd setup`。`runtime/proxy/` 不受影响，留在原目录就不用重填代理。换新目录时，把整个 `runtime/proxy/` 复制过去。
-
-恢复项目：用 `Claude-WSL.cmd import-files` 导入备份，然后在 `Claude-WSL.cmd shell` 里运行：
-
-```sh
-tar -xzf ~/Downloads/Imports/*/claude-projects.tar.gz -C ~
+```powershell
+git pull --rebase https://github.com/magicfrank608-debug/claude-wsl main; .\Claude-WSL reinstall
 ```
+
+重装会先备份项目、Claude 登录状态、Git 和 SSH 设置，检查备份完好后才请你确认删除，装好后自动恢复。其他文件不会保留。它会关闭所有 WSL 环境，包括 Docker Desktop。备份留在 `%LOCALAPPDATA%\Claude-WSL-Backup`，里面有登录信息，确认没问题后请自行删除。中途失败时，重新运行同一条命令会继续。
 
 ## 组件
 
-`setup` 默认安装 `gui`。以后重新运行 `setup` 可以更新或添加组件，你在主目录里改过的配置会保留。
+`setup` 默认安装 `gui`。重新运行 `setup` 可以更新或添加组件，你在主目录里改过的配置会保留。
 
 | 组件 | 内容 |
 | --- | --- |
@@ -74,7 +56,7 @@ tar -xzf ~/Downloads/Imports/*/claude-projects.tar.gz -C ~
 
 ## 命令
 
-运行 `Claude-WSL.cmd help` 查看全部命令。常用的有：
+运行 `.\Claude-WSL help` 查看全部命令。常用的有：
 
 | 命令 | 作用 |
 | --- | --- |
@@ -88,7 +70,7 @@ tar -xzf ~/Downloads/Imports/*/claude-projects.tar.gz -C ~
 
 ## 限制
 
-- 所有 WSL 2 发行版共用一个网络。Claude-WSL 运行时，其他发行版（包括 Docker Desktop 的）也不能直接联网。用 `Claude-WSL.cmd stop` 停止后恢复；如果是被 `wsl --terminate` 等其他方式结束的，运行 `wsl --shutdown` 恢复。
+- 所有 WSL 2 发行版共用一个网络。Claude-WSL 运行时，其他发行版（包括 Docker Desktop 的）也不能直接联网。用 `.\Claude-WSL stop` 停止后恢复；如果是被 `wsl --terminate` 等其他方式结束的，运行 `wsl --shutdown` 恢复。
 - 发行版名 `Claude-WSL`、Linux 账户 `claude`（UID 1000）和端口 17897 是固定的。
 - 代理服务器须填 IPv4 地址，不支持域名。
 - 不支持 ARM 和 WSL 镜像网络模式。

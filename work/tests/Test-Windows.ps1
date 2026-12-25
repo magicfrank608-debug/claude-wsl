@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][string]$Mihomo,
     [string]$Components = 'core',
     [string]$Add,
-    [string]$OldSource          # Install this older checkout first, then update it
+    [string]$OldSource,         # Install this older checkout first
+    [switch]$Reinstall          # Then replace it instead of updating it
 )
 $ErrorActionPreference = 'Stop'
 $env:WSL_UTF8 = '1'
@@ -38,6 +39,7 @@ Write-Host "PowerShell $($PSVersionTable.PSVersion)"
 Step 'check and setup'
 Invoke-Script 'Setup.ps1' @('-CheckOnly')
 if ($OldSource) {
+    $OldSource = (Resolve-Path -LiteralPath $OldSource).ProviderPath
     & wsl.exe --import Claude-WSL (Join-Path $env:LOCALAPPDATA 'Claude-WSL-Distro') $Image --version 2
     [IO.File]::WriteAllText((Join-Path $OldSource 'ip.txt'), $public)
     Push-Location $OldSource
@@ -45,10 +47,19 @@ if ($OldSource) {
     if ($LASTEXITCODE -ne 0) { throw 'The old version could not be installed.' }
     Pop-Location
     & wsl.exe --terminate Claude-WSL
-    Step 'update the old version'
-    Invoke-Script 'Setup.ps1' @('-Yes', '-Mihomo', $Mihomo)
+    & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/projects/keep.txt
+    if ($Reinstall) {
+        Step 'replace the old version'
+        Invoke-Script 'Setup.ps1' @('-Reinstall', '-Yes', '-Components', $Components, '-Image', $Image)
+    } else {
+        Step 'update the old version'
+        Invoke-Script 'Setup.ps1' @('-Yes')
+    }
+    & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/test -s /home/claude/projects/keep.txt
+    Confirm-That ($LASTEXITCODE -eq 0) 'projects are kept'
 } else {
-    Invoke-Script 'Setup.ps1' @('-Image', $Image, '-ExpectedIp', $public, '-Components', $Components, '-Mihomo', $Mihomo)
+    # Downloads Ubuntu and mihomo by itself.
+    Invoke-Script 'Setup.ps1' @('-ExpectedIp', $public, '-Components', $Components, '-Yes')
 }
 
 Step 'local exit'
@@ -123,24 +134,16 @@ try {
     }
 
     if ($Add) {
-        # The steps of the README section about reinstalling.
-        Step 'back up projects, remove, reinstall and restore'
-        $archive = Join-Path $scratch 'claude-projects.tar.gz'
+        Step 'one-command reinstallation'
         & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/projects/keep.txt
-        cmd.exe /c "wsl -d Claude-WSL -u claude --exec tar -czf - -C /home/claude projects > `"$archive`""
-        if ($LASTEXITCODE -ne 0) { throw 'Backup failed.' }
-        # The backup started the distribution again, and with it the shared rules.
-        Invoke-Launcher 'Stop'
-        & wsl.exe --unregister Claude-WSL
+        & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/.claude/keep.txt
         Set-NetFirewallRule -Name Claude-WSL-Proxy -Program 'C:\old\mihomo.exe'
-        Invoke-Script 'Setup.ps1' @('-Image', $Image, '-ExpectedIp', $public, '-Components', 'core')
+        Invoke-Script 'Setup.ps1' @('-Reinstall', '-Yes', '-Components', 'core')
         $program = (Get-NetFirewallRule -Name Claude-WSL-Proxy | Get-NetFirewallApplicationFilter).Program
         Confirm-That ($program -eq (Join-Path $root 'runtime\proxy\mihomo.exe')) 'the firewall rule follows the project'
-        Invoke-Launcher 'Init'
-        Write-Host 'ok   the saved proxy configuration still works'
-        Invoke-Script 'Import-to-WSL.ps1' @('-Path', $archive)
-        Invoke-Launcher 'Run' @('/bin/bash', '-c', 'tar -xzf ~/Downloads/Imports/*/claude-projects.tar.gz -C ~ && test -s ~/projects/keep.txt')
-        Write-Host 'ok   projects are restored'
+        Invoke-Launcher 'Run' @('/bin/bash', '-c', 'test -s ~/projects/keep.txt && test -s ~/.claude/keep.txt && test ! -e /usr/bin/xfce4-session')
+        Write-Host 'ok   personal files are restored into a new system'
+        Invoke-Launcher 'Claude' @('--version')
         Invoke-Launcher 'Stop'
     }
     Write-Host "`nAll Windows tests passed."

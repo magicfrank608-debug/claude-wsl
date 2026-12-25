@@ -55,7 +55,7 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
 
   const requireBinary = () => {
     if (!system.hasProxyBinary(root))
-      throw new config.InputError('缺少 runtime/proxy/mihomo.exe，请先运行 Claude-WSL.cmd setup。');
+      throw new config.InputError('缺少 runtime/proxy/mihomo.exe，请先运行 .\\Claude-WSL setup。');
   };
   const start = step => step('启动代理并核验出口 IP', async () => {
     const r = await system.start(root);
@@ -65,7 +65,7 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
     const seen = [...new Set(probes.map(p => p.ip).filter(Boolean))];
     if (r.err) throw new Error(tail(r));
     if (seen.length) throw new Error(`网站看到的 IP 是 ${seen.join('、')}，与预期不符。`);
-    throw new Error('两个检测站点都没有响应。请检查代理的地址、端口和密码。如果都正确，重新运行 Claude-WSL.cmd setup 检查防火墙规则。');
+    throw new Error('两个检测站点都没有响应。请检查代理的地址、端口和密码。如果都正确，重新运行 .\\Claude-WSL setup 检查防火墙规则。');
   });
 
   const actions = {
@@ -88,7 +88,7 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
           await step('锁定公网出口 IP', async () => {
             const r = await system.setEgressIp(saved.egressIp);
             if (r.code !== 0 && /Expected boot/.test(r.err))
-              throw new Error('Linux 端版本过旧，请先运行 Claude-WSL.cmd setup 更新。');
+              throw new Error('Linux 端版本过旧，请先运行 .\\Claude-WSL setup 更新。');
             return r;
           });
         }
@@ -163,7 +163,7 @@ function listen(server, port) {
 }
 
 async function main() {
-  if (process.platform !== 'win32') throw new Error('请在 Windows 上运行：Claude-WSL.cmd panel');
+  if (process.platform !== 'win32') throw new Error('请在 Windows 上运行：.\\Claude-WSL panel');
   const system = require('./system.cjs');
   const { server, token } = createPanel({ root: path.join(__dirname, '..'), system });
   await listen(server, 17890).catch(() => listen(server, 0));
