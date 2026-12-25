@@ -2,7 +2,7 @@
 # Stops an installation at different points and lets the real Setup.ps1 continue or replace it:
 #   work/tests/setup-resume.sh UBUNTU.wsl [SCENARIO...]
 # Needs Docker, PowerShell 7 (pwsh) and Node.js. fake-wsl.sh plays wsl.exe, so this cannot show how Windows
-# itself behaves; Test-Windows.ps1 -Resume does.
+# itself behaves; Test-Windows.ps1 -Case resume does.
 set -uo pipefail
 tests=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 all=(packages reinstall killed deploy mihomo import restore unreadable)
