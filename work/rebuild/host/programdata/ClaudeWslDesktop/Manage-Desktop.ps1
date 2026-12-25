@@ -1,4 +1,4 @@
-param([ValidateSet('Start','Stop','Status','Rollback')][string]$Action='Status')
+param([ValidateSet('Start','Stop','Status','Credential')][string]$Action='Status')
 $ErrorActionPreference='Stop'
 $env:WSL_UTF8='1'
 $root=Join-Path $env:ProgramData 'ClaudeWslDesktop'
@@ -8,6 +8,11 @@ if($Action -eq 'Status'){
     foreach($f in @('network-state.json','network-error.json')){if(Test-Path -LiteralPath (Join-Path $root $f)){Get-Content -LiteralPath (Join-Path $root $f) -Raw}}
     & wsl.exe -d Claude-WSL -u root --exec /usr/local/sbin/claude-remote-control status
     exit $LASTEXITCODE
+}
+if($Action -eq 'Credential'){
+    & wsl.exe -d Claude-WSL -u root --exec /usr/local/sbin/claude-remote-control credential
+    if($LASTEXITCODE -ne 0){throw 'No password yet. Start the remote desktop once first.'}
+    exit 0
 }
 $admin=([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if(-not $admin){
@@ -20,7 +25,7 @@ if($Action -eq 'Start'){
     Start-ScheduledTask -TaskName 'ClaudeWslDesktop-Network'
     exit
 }
-if($Action -in @('Stop','Rollback')){
+if($Action -eq 'Stop'){
     New-Item -ItemType Directory -Force -Path $userState | Out-Null
     'disabled' | Set-Content -LiteralPath (Join-Path $userState 'disabled')
     'disabled' | Set-Content -LiteralPath (Join-Path $root 'disabled')
@@ -41,10 +46,4 @@ if($Action -in @('Stop','Rollback')){
     Remove-NetFirewallRule -Name 'ClaudeWslDesktop-Tailscale-RDP' -ErrorAction SilentlyContinue
     & wsl.exe -d Claude-WSL -u root --exec /usr/local/sbin/claude-remote-control stop
     if($LASTEXITCODE -ne 0){throw 'Linux stop failed'}
-}
-if($Action -eq 'Rollback'){
-    & wsl.exe -d Claude-WSL -u root --exec /usr/local/sbin/claude-remote-rollback
-    if($LASTEXITCODE -ne 0){throw 'Linux rollback failed'}
-    foreach($name in @('ClaudeWslDesktop-Prepare','ClaudeWslDesktop-Network')){Unregister-ScheduledTask -TaskName $name -Confirm:$false}
-    'Rolled back; files and backups retained for inspection.' | Set-Content -LiteralPath (Join-Path $root 'rollback-status.txt')
 }

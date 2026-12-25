@@ -39,5 +39,5 @@ name=Claude-WSL Desktop
 lib=libvnc.so
 ip=127.0.0.1
 port=59191
-username=na
-password=na
+username=ask
+password=ask

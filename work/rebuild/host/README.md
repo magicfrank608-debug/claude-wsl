@@ -52,7 +52,7 @@ if (Test-Path -LiteralPath $known) { throw '请核对已有主机记录并手动
 
 安装器复制四个管理脚本到 %ProgramData%\ClaudeWslDesktop，绑定工作区，注册 Prepare 与 Network 两个登录任务。初始状态为禁用。使用 ProgramData 中的桌面管理脚本启用、检查或停用。
 
-复制 templates/WSL-Desktop.rdp.in，扩展名改为 .rdp。将 __TAILSCALE_IPV4__ 替换成 Windows 主机的 Tailscale IPv4，将 __RDP_USER__ 替换成该实例的 RDP 用户。保留端口 3390 和重定向设置，在客户端用 Windows 远程桌面连接并核对新证书。DPAPI 数据和登录凭据由目标机重新生成或输入。
+复制 templates/WSL-Desktop.rdp.in，扩展名改为 .rdp。将 __TAILSCALE_IPV4__ 替换成 Windows 主机的 Tailscale IPv4，将 __RDP_USER__ 替换成该实例的 RDP 用户。保留端口 3390 和重定向设置，在客户端用 Windows 远程桌面连接并核对新证书。密码在首次启动远程桌面时随机生成，用 `Manage-Desktop.ps1 -Action Credential` 查看。DPAPI 数据和登录凭据由目标机重新生成或输入。
 
 ## 可选远程 SSH
 
