@@ -53,7 +53,7 @@ def guest_sources():
         if Path(filename).name != filename or path.is_symlink() or not path.is_file():
             raise ValueError(f'Invalid guest input: {filename}')
         sources['work/linux/' + filename] = path
-    for filename in ('deploy.py', 'files.json'):
+    for filename in ('deploy.py', 'files.json', 'components.json'):
         sources['work/rebuild/guest/' + filename] = HERE / 'guest' / filename
     return sources
 
@@ -90,7 +90,7 @@ def new_site_inputs(directory):
 
 def install_guest(name, script, production, inputs, fresh_dev_data):
     verify_guest_sources(name)
-    options = [] if production else ['--rehearsal']
+    options = ['--with', 'all'] + ([] if production else ['--rehearsal'])
     if fresh_dev_data:
         options.append('--fresh-dev-data')
     if not production:
@@ -161,7 +161,7 @@ def main():
                 inputs.update(new_site_inputs(args.site_dir))
         if hashfile(SEED) != SEED_SHA:
             raise ValueError('Ubuntu seed checksum mismatch')
-        for path in [base, HERE/'base/base-lock.json', HERE/'base/media/tools.tar.gz', HERE/'guest/files.json', HERE/'guest/deploy.py']:
+        for path in [base, HERE/'base/base-lock.json', HERE/'base/media/tools.tar.gz', HERE/'guest/files.json', HERE/'guest/components.json', HERE/'guest/deploy.py']:
             if not path.is_file():
                 raise FileNotFoundError(path)
         lock = json.loads((HERE/'base/base-lock.json').read_text('utf-8'))

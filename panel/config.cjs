@@ -85,7 +85,7 @@ function publicView(dir) {
         username: n.username ?? '', hasPassword: Boolean(n.password),
         extra: mask(Object.fromEntries(Object.entries(n).filter(([k]) => !BASE_KEYS.includes(k)))),
       })),
-      exit: exit && { server: exit.server, port: exit.port, username: exit.username ?? '', hasPassword: Boolean(exit.password) },
+      exit: exit && { type: exit.type, server: exit.server, port: exit.port, username: exit.username ?? '', hasPassword: Boolean(exit.password) },
     };
   } catch (e) {
     if (!(e instanceof InputError)) throw e;
@@ -95,7 +95,6 @@ function publicView(dir) {
 
 function build(input, previous) {
   if (!isObject(input) || !Array.isArray(input.nodes) || !isObject(input.exit)) throw new InputError('请求格式不正确。');
-  if (!input.nodes.length) throw new InputError('至少需要一个上游代理。');
   const names = new Set();
   const nodes = input.nodes.map((raw, i) => {
     if (!isObject(raw)) throw new InputError('请求格式不正确。');
@@ -131,13 +130,14 @@ function build(input, previous) {
   });
 
   const label = '固定出口';
-  const target = { type: 'socks5', server: text(input.exit.server), port: port(input.exit.port, label) };
+  if (!['socks5', 'http'].includes(input.exit.type)) throw new InputError(`${label}：协议须为 socks5 或 http。`);
+  const target = { type: input.exit.type, server: text(input.exit.server), port: port(input.exit.port, label) };
   if (!net.isIPv4(target.server)) throw new InputError(`${label}：服务器须为 IPv4 地址。`);
   const username = text(input.exit.username);
-  const secret = password(input.exit.password, previous.exit, target, label);
-  if (!username || !secret) throw new InputError(`${label}：SOCKS5 用户名和密码都必须填写。`);
-  const kept = sameEndpoint(previous.exit, target) ? previous.exit : {};
-  const exit = { ...kept, ...target, username, password: secret, udp: false };
+  const secret = username ? password(input.exit.password, previous.exit, target, label) : undefined;
+  if (username ? !secret : input.exit.password) throw new InputError(`${label}：用户名和密码须同时填写，或都留空。`);
+  const { username: _user, password: _password, ...kept } = sameEndpoint(previous.exit, target) ? previous.exit : {};
+  const exit = { ...kept, ...target, ...(username ? { username, password: secret } : {}), ...(target.type === 'socks5' ? { udp: false } : {}) };
 
   const egressIp = text(input.egressIp);
   if (egressIp && !isPublicIPv4(egressIp)) throw new InputError('公网出口 IP 须为公网 IPv4 地址。');

@@ -59,19 +59,20 @@ details{margin:12px 0}summary{cursor:pointer;color:var(--dim);font-size:13.5px}
 
 <form id="form" novalidate>
 <section>
-  <div class="head"><div><h2>上游代理</h2><p class="dim">第一跳。按顺序使用，前一个不可用时自动切到下一个。</p></div>
+  <div class="head"><div><h2>上游代理</h2><p class="dim">第一跳，可选。按顺序使用，前一个不可用时自动切到下一个。全部删除则直接连接固定出口。</p></div>
   <button type="button" id="add">添加上游</button></div>
   <div id="nodes"></div>
 </section>
 <section>
   <h2>固定 IP 出口</h2>
-  <p class="dim">第二跳。所有流量最终从这个 SOCKS5 代理出去。</p>
+  <p class="dim">第二跳。所有流量最终从这个代理出去。</p>
   <div class="grid">
+    <label class="wide">协议<select name="xType"><option>socks5</option><option>http</option></select></label>
     <label class="wide">代理服务器 IPv4<input name="xServer" inputmode="decimal" autocomplete="off"></label>
     <label class="wide">端口<input name="xPort" inputmode="numeric" autocomplete="off"></label>
-    <label class="wide">用户名<input name="xUser" autocomplete="off"></label>
+    <label class="wide">用户名（没有则留空）<input name="xUser" autocomplete="off"></label>
     <label class="wide">密码<input name="xPass" type="password" autocomplete="new-password"></label>
-    <label class="full">公网出口 IP<input name="egress" inputmode="decimal" autocomplete="off" placeholder="留空则保持当前设置"></label>
+    <label class="wide">公网出口 IP<input name="egress" inputmode="decimal" autocomplete="off" placeholder="留空则保持当前设置"></label>
   </div>
   <p class="dim">公网出口 IP 是网站看到的地址，可能与代理服务器地址不同，以供应商提供的为准。检测结果与它不一致时会自动断网。</p>
 </section>
@@ -108,7 +109,7 @@ const REASONS = {
   verified: '两个检测点都返回了预期 IP。', manual_close: '已手动断网，点“恢复网络”重新核验。',
   egress_check_failed: '出口 IP 检测未通过，已自动断网。', recovery_checks_pending: '检测已恢复正常，正在连续复核。',
   boot_or_policy_change: '刚启动或策略有变，等待核验。', manual_resume_required: '需要点“恢复网络”重新核验。',
-  egress_ip_change: '出口 IP 刚更换，等待核验。', invalid_proxy_configuration: '代理配置无效或启动失败。',
+  exit_changed: '出口 IP 刚更换，等待核验。', check_unanswered: '有一次检测没有响应，正在重试。', invalid_proxy_configuration: '代理配置无效或启动失败。',
   monitor_error: '守卫监控出错，点“恢复网络”重试。', preflight_error: '启动前检查出错，点“恢复网络”重试。',
 };
 let busy = false, dead = false, egressTouched = false;
@@ -126,7 +127,7 @@ function probeText(p) { return new URL(p.endpoint).hostname + '：' + (p.ip || '
 
 function showStatus(s) {
   const g = s.guard, rows = [];
-  if (s.distro === 'missing') verdict('未安装 Claude-WSL', 'wait', '可以先保存代理配置，部署发行版后再应用。');
+  if (s.distro === 'missing') verdict('未安装 Claude-WSL', 'wait', '先运行 Claude-WSL.cmd setup 安装。也可以先在这里保存代理配置。');
   else if (s.distro === 'stopped') verdict('未运行', 'wait', '点“恢复网络”启动代理并核验出口。');
   else if (!g) verdict('无法读取守卫状态', 'bad', s.guardError || '');
   else if (s.protected) verdict('出口已锁定', 'ok', REASONS.verified);
@@ -134,13 +135,14 @@ function showStatus(s) {
     : (REASONS[g.reason] || g.reason || '') + (g.reason === 'recovery_checks_pending' ? `（${g.recovery.join('/')}）` : ''));
   if (!s.proxyBinary) rows.push(['缺少文件', 'runtime/proxy/mihomo.exe 不存在，无法应用配置']);
   if (g) {
-    rows.push(['预期出口 IP', g.expectedIp || '未设置']);
+    const pinned = g.expectedIp && g.expectedIp !== 'unconfigured' ? g.expectedIp : '';
+    rows.push(['预期出口 IP', pinned || '未设置']);
     rows.push(['实际检测', g.probes.length ? g.probes.map(probeText).join('　') : '暂无']);
     rows.push(['守卫监控', g.monitorAlive ? '运行中' : '未运行']);
     if (g.checkedAt) rows.push(['上次检测', time(g.checkedAt)]);
     if (g.lastFailure) rows.push(['最近一次异常', time(g.lastFailure.at) + '　' + (g.lastFailure.probes || []).map(probeText).join('　')]);
     if (g.lastRecovery) rows.push(['最近自动恢复', time(g.lastRecovery)]);
-    if (!egressTouched && g.expectedIp) F.egress.value = g.expectedIp;
+    if (!egressTouched && pinned) F.egress.value = pinned;
   }
   $('facts').hidden = !rows.length;
   $('facts').replaceChildren(...rows.flatMap(([k, v]) => {
@@ -199,14 +201,15 @@ function collect() {
     try { extra = JSON.parse(v('extra').trim() || '{}'); } catch { throw new Error(`上游 ${i + 1}：高级参数不是有效的 JSON。`); }
     return { origin: el.dataset.origin, name: v('name'), type: v('type'), server: v('server'), port: v('port').trim(), username: v('username'), password: v('password'), extra };
   });
-  return { nodes, exit: { server: F.xServer.value, port: F.xPort.value.trim(), username: F.xUser.value, password: F.xPass.value }, egressIp: F.egress.value };
+  return { nodes, exit: { type: F.xType.value, server: F.xServer.value, port: F.xPort.value.trim(), username: F.xUser.value, password: F.xPass.value }, egressIp: F.egress.value };
 }
 async function loadConfig() {
   const c = await api('config');
   $('nodes').replaceChildren();
-  c.nodes.length ? c.nodes.forEach(addNode) : addNode();
+  c.nodes.forEach(addNode);
+  if (!c.nodes.length && !c.exit) addNode();
   const x = c.exit || {};
-  F.xServer.value = x.server ?? ''; F.xPort.value = x.port ?? ''; F.xUser.value = x.username ?? '';
+  F.xType.value = x.type ?? 'socks5'; F.xServer.value = x.server ?? ''; F.xPort.value = x.port ?? ''; F.xUser.value = x.username ?? '';
   F.xPass.value = ''; F.xPass.placeholder = x.hasPassword ? '已保存，留空则不变' : '';
   if (c.error) say('现有配置无法读取：' + c.error + ' 保存后会覆盖它。', 'bad');
 }

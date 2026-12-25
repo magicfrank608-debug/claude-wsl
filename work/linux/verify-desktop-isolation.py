@@ -15,7 +15,6 @@ import time
 
 GUARD = '/usr/local/sbin/claude-egress-guard'
 STATE = Path('/run/claude-egress-guard')
-EXPECTED = '@@EXPECTED_EGRESS_IPV4@@'
 
 def run(args, **kwargs):
     return subprocess.run(args, capture_output=True, text=True, timeout=20, **kwargs)
@@ -66,7 +65,7 @@ def snapshot():
                 'seccomp': fields.get('Seccomp', '').strip(),
                 'no_sandbox_flag': b'--no-sandbox' in args,
                 'wsl_share_masked': any(' /mnt/wsl ' in line and ' - tmpfs ' in line and 'mode=000' in line for line in mountinfo.splitlines()),
-                'distro_alias_masked': any(' /mnt/wslg/distro ' in line and ' - tmpfs ' in line and 'mode=000' in line for line in mountinfo.splitlines()),
+                'distro_alias_masked': any(' /mnt/wslg/distro ' in line and ' - tmpfs ' in line for line in mountinfo.splitlines()),
             })
         except (OSError, ValueError):
             continue
@@ -123,7 +122,11 @@ def direct():
             checks[f'{uid}_default_namespace_direct_blocked'] = run(command).returncode != 0
         for family, address, label in ((socket.AF_INET, '8.8.8.8', 'ipv4_dns'),
                                         (socket.AF_INET6, '2606:4700:4700::1111', 'ipv6')):
-            sock = socket.socket(family, socket.SOCK_DGRAM if family == socket.AF_INET else socket.SOCK_STREAM)
+            try:
+                sock = socket.socket(family, socket.SOCK_DGRAM if family == socket.AF_INET else socket.SOCK_STREAM)
+            except OSError:
+                checks[label + '_connect_blocked'] = True  # Kernel without IPv6.
+                continue
             sock.settimeout(1)
             try:
                 if family == socket.AF_INET:
@@ -184,7 +187,9 @@ checks={}
 for target in ('/mnt/wsl','/mnt/wslg/distro'):
  try:
   os.listdir(target)
-  checks[target]=False
+  names={os.path.join(d,n) for d,ds,fs in os.walk(target) for n in ds+fs}
+  # Unreadable, or the launcher's read-only cover with its one empty mount point.
+  checks[target]=target=='/mnt/wslg/distro' and names<={target+'/tmp',target+'/tmp/codex-daemon-1000'}
  except PermissionError:
   checks[target]=True
 checks['windows_users_not_mounted']=not os.path.exists('/mnt/c/Users')

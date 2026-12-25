@@ -1,0 +1,14 @@
+#!/bin/bash
+# Download the applications of the installed components through the verified exit.
+# Rerunning it is safe.
+set -euo pipefail
+[[ "$EUID" == 0 ]] || { printf 'Use Claude-WSL.cmd install-apps.\n' >&2; exit 1; }
+[[ "$(readlink /proc/self/ns/net)" == "$(cat /run/claude-workspace/netns-id)" ]] ||
+    { printf 'Use Claude-WSL.cmd install-apps.\n' >&2; exit 1; }
+/usr/local/sbin/claude-install-tools
+if [[ ! -x /home/claude/.local/bin/claude ]]; then
+    /usr/sbin/runuser -u claude -- env -i HOME=/home/claude USER=claude LOGNAME=claude PATH=/usr/bin:/bin \
+        /usr/local/bin/claude-install-user
+fi
+if [[ -x /usr/local/sbin/claude-update-desktop ]]; then /usr/local/sbin/claude-update-desktop; fi
+printf 'Applications are ready.\n'

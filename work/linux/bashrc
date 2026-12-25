@@ -6,4 +6,6 @@ if [[ $- == *i* ]]; then
 fi
 
 export PATH="$HOME/.local/bin:$PATH"
-export BROWSER=/usr/local/bin/claude-chrome
+if [ -x /usr/bin/google-chrome-stable ] && [ -x /usr/local/bin/claude-chrome ]; then
+    export BROWSER=/usr/local/bin/claude-chrome
+fi

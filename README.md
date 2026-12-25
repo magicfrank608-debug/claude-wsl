@@ -1,66 +1,86 @@
 # Claude-WSL
 
-在 Windows 上管理 WSL 2 工作站的一组启动器、维护脚本和 Linux 配置。项目面向需要在 WSL 中运行 Claude Desktop、Claude Code，以及相关桌面工具的个人用户。
+在 Windows 上搭一个网络隔离的 Claude 工作环境。Claude Code、Claude Desktop 和浏览器运行在独立的 WSL 发行版里，所有流量只能从你指定的固定 IP 出去。出口 IP 不对时，网络会自动断开。
 
-## 内容
-
-- 根目录仅保留 `Claude-WSL.cmd`，通过子命令调用 `outputs/` 中的 PowerShell 脚本
-- `outputs/` 包含 Claude、Cursor、Codex、文件导入和桌面维护脚本
-- `panel/` 包含本机控制面板，用于配置代理、固定出口 IP 和断网开关
-- `work/linux/` 包含 WSL 内的安装、桌面集成、网络和验证脚本
-- `work/rebuild/` 包含离线重建和发布检查工具
-- `runtime/prepare-proxy.cjs` 提供代理准备逻辑的可复用模板
-
-本仓库只发布脚本和文档。运行日志、网络审计结果、会话记录、代理配置、虚拟磁盘、安装缓存和本机备份不会纳入版本控制。
-
-## 使用
-
-1. 在 Windows PowerShell 中克隆仓库。
-2. 根据本机 WSL 发行版和网络环境检查脚本中的路径与参数。
-3. 运行 `Claude-WSL.cmd shell`，或使用 `outputs/Start-WSL-Maintenance.ps1 -Mode Check` 检查环境。检查会启动发行版和专用代理，并重新生成代理配置。
-4. 修改启动器后运行 `powershell.exe -NoProfile -File .\work\tests\Test-ProxyRestart.ps1`。
-
-### 从仓库在线安装
-
-离线重建需要作者工作区里的安装介质，只有仓库时请用在线安装。需要 x64 Windows、NAT 网络模式的 WSL 2，以及 Ubuntu 24.04 的 `.wsl` 镜像。先新建一个文本文件，只写一行预期的公网出口 IPv4，例如 `expected-ip.txt`（不要提交到仓库），然后在仓库根目录运行：
-
-```powershell
-wsl --import Claude-WSL "$env:LOCALAPPDATA\Claude-WSL-Distro" .\ubuntu-24.04.wsl --version 2
-wsl -d Claude-WSL -u root --cd . --exec bash work/linux/bootstrap.sh expected-ip.txt
-wsl --terminate Claude-WSL
+```text
+Claude Code / 浏览器 → 只有回环的网络空间 → 出口守卫 → mihomo → 上游代理（可选）→ 固定 IP 出口 → 网站
 ```
 
-安装软件包需要代理时，把代理地址作为 `bootstrap.sh` 的第二个参数。
+- **隔离**：程序所在的网络空间没有外网网卡，绕不过代理，也看不到 Windows 磁盘。
+- **守卫**：每 5 秒从两个站点核对出口 IP。地址不符立即断网，连续两次无响应也断网。守卫本身停止后，内核会在 12 秒内自动断网。
+- **控制面板**：配置代理和固定 IP、查看状态、一键断网。
 
-然后把 Windows 版 mihomo 放到 `runtime/proxy/mihomo.exe`，按 `work/rebuild/host/README.md` 导入代理参数。固定出口可用后再装应用：
+## 安装
 
-1. `Claude-WSL.cmd maintenance`，运行 `/usr/local/sbin/claude-install-tools`。需要 Claude Desktop 时，再依次运行 `/usr/local/sbin/claude-install-desktop prepare` 和 `/usr/local/sbin/claude-install-desktop install`。
-2. `Claude-WSL.cmd shell`，运行 `claude-install-user` 安装 Claude Code。
+需要 x64 Windows、WSL 2（NAT 网络模式）、Node.js 18.16 以上，以及一个固定 IP 的 SOCKS5 或 HTTP 代理。
 
-### 适用范围
+1. 准备两个文件：Ubuntu 24.04 的 WSL 镜像（[releases.ubuntu.com/noble](https://releases.ubuntu.com/noble/)，`.wsl` 文件）和 Windows x64 版 [mihomo](https://github.com/MetaCubeX/mihomo/releases)。
+2. 克隆本仓库，运行 `Claude-WSL.cmd check`。它只检查，不改动任何东西。
+3. 运行 `Claude-WSL.cmd setup`，按提示选择组件和文件。
+4. 运行 `Claude-WSL.cmd panel`，填写代理，点“保存并应用”。
+5. 运行 `Claude-WSL.cmd install-apps`，经固定出口下载所选组件的应用。
+6. 运行 `Claude-WSL.cmd code`。
 
-发行版名 `Claude-WSL`、Linux 账户 `claude`（UID 1000）和代理端口 17897 写在多处脚本中，目前不能配置。固定出口须为带用户名和密码的 SOCKS5 代理，代理服务器须用 IPv4 地址。不支持 ARM 和 WSL 镜像网络模式。
+`setup` 会请求一次管理员权限，用来添加防火墙规则，让 WSL 能访问专用代理。安装 Ubuntu 软件包时还没有固定出口，这一步使用 Windows 的普通网络。
 
-首次使用前请阅读 `outputs/使用说明.md` 与 `work/rebuild/README.md`。脚本可能需要管理员权限、WSL 2、Windows Terminal、Node.js 或已安装的桌面应用。
+## 组件
 
-## 控制面板
+`setup` 默认安装 `gui`。以后重新运行 `setup` 可以更新或添加组件，你在主目录里改过的配置会保留。
 
-运行 `Claude-WSL.cmd panel`，浏览器会打开仅本机可访问的面板。需要 Node.js 18.16 或更高版本、`runtime/proxy/mihomo.exe` 和已部署的 `Claude-WSL` 发行版。
+| 组件 | 内容 |
+| --- | --- |
+| `core` | 隔离网络、出口守卫、终端和 Claude Code。始终安装 |
+| `gui` | Claude Desktop、Firefox、文件管理器、中文输入法 |
+| `desktop` | 独立的 Xfce 桌面，可经 RDP 在本机或 Tailscale 远程使用 |
+| `ssh` | 隔离环境内的 SSH 服务，供 Windows 上的 Cursor 或 T3 Code 接入 |
+| `apps` | Cursor、Codex、ChatGPT、Devin、Chrome 的软件源和隔离启动器 |
+| `android` | 把安卓模拟器或设备接入同一出口 |
+| `devdata` | MySQL、Redis、MinIO 的启动脚本。程序文件只在离线发布包中 |
 
-- **上游代理**：第一跳，可填多个，按顺序故障切换。
-- **固定 IP 出口**：第二跳 SOCKS5 代理，以及预期的公网出口 IP。
-- **保存并应用**：先断网，再写入配置、锁定出口 IP、重启专用代理，两个检测点都返回预期 IP 后才放行。任何一步失败都保持断网。
-- **立即断网 / 恢复网络**：手动控制出口守卫。手动断网后守卫不会自动恢复；点“恢复网络”或运行其他启动命令会重新核验并放行。
+## 命令
 
-凭据保存在本机 `runtime/proxy/`，不会回传给浏览器。修改后可运行 `node --test work/tests/test-panel.cjs`。离线发布包目前不含面板。
+运行 `Claude-WSL.cmd help` 查看全部命令。常用的有：
 
-## 安全与合规
+| 命令 | 作用 |
+| --- | --- |
+| `shell`、`code`、`desktop`、`browser` | 打开终端、Claude Code、Claude Desktop、浏览器 |
+| `import-files`、`import-folder` | 把 Windows 文件复制进去 |
+| `panel` | 打开控制面板 |
+| `maintenance` | 打开经过固定出口的 root 终端 |
+| `stop` | 停止发行版和专用代理 |
 
-请只填入你自己管理的代理、账号和网络配置，并将私密配置放在本机的 `runtime/proxy/` 中。不要把访问令牌、SSH 私钥、订阅链接或真实网络审计结果提交到仓库。Claude、Anthropic、Cursor、OpenAI 等名称和商标归其各自所有者，本项目与这些公司没有隶属关系。
+手动断网后，守卫不会自行恢复。点面板的“恢复网络”，或运行任一启动命令，会重新核验并放行。
 
-## 许可证
+## 限制
 
-本项目采用 MIT 许可证，详见 [LICENSE](LICENSE)。
+- 发行版名 `Claude-WSL`、Linux 账户 `claude`（UID 1000）和端口 17897 是固定的。
+- 代理服务器须填 IPv4 地址，不支持域名。
+- 不支持 ARM 和 WSL 镜像网络模式。
+- 固定出口不能代替服务商的使用条款和地区限制。
 
+## 目录
 
+| 目录 | 内容 |
+| --- | --- |
+| `outputs/` | Windows 端脚本 |
+| `panel/` | 控制面板 |
+| `runtime/` | 代理配置生成器。`runtime/proxy/` 存放本机凭据，不进入 Git |
+| `work/linux/` | Linux 端文件 |
+| `work/rebuild/guest/` | 组件清单和部署工具，见[说明](work/rebuild/guest/README.md) |
+| `work/rebuild/` | 离线发布包，见[说明](work/rebuild/README.md)。远程桌面和远程 SSH 见[主机说明](work/rebuild/host/README.md) |
+| `work/tests/` | 测试 |
 
+## 测试
+
+```sh
+node --test work/tests/test-panel.cjs
+docker run --rm --privileged -v "$PWD:/src:ro" ubuntu:24.04 bash /src/work/tests/guest-e2e.sh
+```
+
+在 Windows 上另外运行 `powershell.exe -NoProfile -File .\work\tests\Test-ProxyRestart.ps1`。GitHub Actions 还会在真实的 Windows 和 WSL 2 上运行 `Test-Windows.ps1`，覆盖安装、面板、隔离、导入、应用安装和更新。它会改动系统，只适合一次性机器。
+
+## 安全
+
+不要提交访问令牌、SSH 私钥、订阅链接或真实出口地址。Claude、Anthropic、Cursor、OpenAI 等名称和商标归各自所有者，本项目与这些公司没有隶属关系。
+
+本项目采用 [MIT 许可证](LICENSE)。

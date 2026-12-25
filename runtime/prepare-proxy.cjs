@@ -35,7 +35,8 @@ async function main() {
   const targetName = 'Pinned exit';
   const fallback = 'Upstream fallback';
   const reserved = new Set([targetName, fallback, 'DIRECT', 'REJECT', 'GLOBAL', 'PASS']);
-  if (!Array.isArray(proxies) || !proxies.length || proxies.some(p =>
+  // An empty upstreams.json is an explicit choice to reach the exit directly.
+  if (!Array.isArray(proxies) || (!multi && !proxies.length) || proxies.some(p =>
       !p || typeof p.name !== 'string' || !p.name.trim() || reserved.has(p.name) ||
       !['socks5', 'http', 'vless', 'vmess', 'trojan', 'hysteria2', 'ss'].includes(p.type) ||
       !net.isIPv4(p.server) || !Number.isInteger(p.port) || p.port < 1 || p.port > 65535 ||
@@ -43,7 +44,7 @@ async function main() {
     throw new Error('Invalid upstream configuration; offline.');
   const names = proxies.map(p => p.name);
   if (new Set(names).size !== names.length) throw new Error('Duplicate upstream names.');
-  const node = multi ? { name: fallback, type: 'fallback', proxies: names,
+  const node = !proxies.length ? null : multi ? { name: fallback, type: 'fallback', proxies: names,
     url: 'https://www.google.com/generate_204', 'expected-status': '204',
     interval: 180, timeout: 8500, lazy: true } : proxies[0];
   const pinnedExit = fs.readFileSync(path.join(privateDir, 'approved-exit.pin'), 'utf8').trim();
@@ -51,14 +52,15 @@ async function main() {
   if (fs.existsSync(path.join(privateDir, 'alternate-exit.json')))
     throw new Error('Ambiguous exit configuration; offline.');
   const exit = readPrivate('exit.json');
-  if (!exit || exit.type !== 'socks5' || exit.server !== pinnedExit ||
+  const login = [exit?.username, exit?.password];
+  if (!exit || !['socks5', 'http'].includes(exit.type) || exit.server !== pinnedExit ||
       !Number.isInteger(exit.port) || exit.port < 1 || exit.port > 65535 ||
-      typeof exit.username !== 'string' || !exit.username ||
-      typeof exit.password !== 'string' || !exit.password ||
-      exit['dialer-proxy'] !== undefined || exit.udp !== false)
-    throw new Error('Invalid SOCKS5 exit configuration; refusing to use the approved exit.');
+      !(login.every(v => v === undefined) || login.every(v => typeof v === 'string' && v)) ||
+      exit['skip-cert-verify'] ||
+      exit['dialer-proxy'] !== undefined || exit.udp)
+    throw new Error('Invalid exit configuration; refusing to use the approved exit.');
   if (checkOnly) return;
-  proxies.push({...exit, name: targetName, 'dialer-proxy': node.name});
+  proxies.push({...exit, name: targetName, ...(node ? { 'dialer-proxy': node.name } : {})});
   const config = {
     port: 17897,
     'allow-lan': true,
@@ -83,7 +85,7 @@ async function main() {
       'proxy-server-nameserver': [`https://1.1.1.1/dns-query#${targetName}`],
     },
     proxies,
-    ...(multi ? { 'proxy-groups': [node] } : {}),
+    ...(multi && node ? { 'proxy-groups': [node] } : {}),
     rules: [`MATCH,${targetName}`],
   };
   publish('config.yaml', JSON.stringify(config, null, 2));

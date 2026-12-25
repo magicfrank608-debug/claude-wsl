@@ -19,6 +19,9 @@ if /I "%command%"=="stop" goto stop
 if /I "%command%"=="update" goto update
 if /I "%command%"=="update-desktop" goto update_desktop
 
+if /I "%command%"=="setup" goto setup
+if /I "%command%"=="check" goto check
+if /I "%command%"=="install-apps" goto install_apps
 if /I "%command%"=="panel" node.exe "%~dp0panel\server.cjs" & exit /b
 
 echo Unknown command: %command%
@@ -43,6 +46,15 @@ exit /b %errorlevel%
 :stop
 call :launch_start Stop
 exit /b %errorlevel%
+:setup
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0outputs\Setup.ps1"
+goto finish
+:check
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0outputs\Setup.ps1" -CheckOnly
+goto finish
+:install_apps
+call :launch_start InstallApps
+goto finish
 :update_desktop
 call :launch_start UpdateDesktop
 exit /b %errorlevel%
@@ -56,10 +68,10 @@ goto finish
 start "" "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0outputs\Start-Trial-Desktop.ps1"
 exit /b 0
 :import_files
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0outputs\Import-Files-to-WSL.ps1"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0outputs\Import-to-WSL.ps1"
 goto finish
 :import_folder
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0outputs\Import-Folder-to-WSL.ps1"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0outputs\Import-to-WSL.ps1" -Folder
 goto finish
 :code
 call :launch_start Claude
@@ -71,21 +83,30 @@ goto :eof
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0outputs\Start-Claude-WSL.ps1" -Mode Run -Command %*
 goto :eof
 :help
-echo Claude-WSL commands:
-echo   shell          Open the WSL shell
-echo   login          Start Claude login
-echo   browser        Open the WSL browser
-echo   desktop        Open Claude Desktop
-echo   trial          Open the lightweight desktop
-echo   files          Open the WSL file manager
-echo   import-files   Import selected files
-echo   import-folder  Import a folder
- echo   code           Check or start Claude Code
-echo   panel          Open the proxy and fixed-egress control panel
-echo   maintenance    Open the maintenance shell
-echo   stop           Stop Claude-WSL
-echo   update         Update installed applications
-echo   update-desktop Update Claude Desktop
+echo Usage: Claude-WSL.cmd [command]
+echo.
+echo Set up
+echo   setup           Install, update or add components
+echo   check           Check this computer without changing anything
+echo   panel           Configure the proxy and the fixed exit
+echo   install-apps    Install Claude Code and the selected applications
+echo.
+echo Use
+echo   shell           Open the isolated shell (default)
+echo   code            Start Claude Code
+echo   login           Sign in to Claude
+echo   desktop         Open Claude Desktop
+echo   browser         Open Firefox
+echo   files           Open the file manager
+echo   trial           Open the Xfce desktop
+echo   import-files    Copy files into the workspace
+echo   import-folder   Copy a folder into the workspace
+echo.
+echo Maintain
+echo   maintenance     Open a root shell behind the fixed exit
+echo   update          Update installed applications
+echo   update-desktop  Update Claude Desktop
+echo   stop            Stop Claude-WSL and its proxy
 exit /b 0
 :finish
 set "result=%errorlevel%"

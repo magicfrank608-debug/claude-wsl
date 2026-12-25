@@ -55,13 +55,10 @@ Thumbs.db
 .idea/
 AGENTS.md
 outputs/*.md
-!outputs/使用说明.md
 work/linux/*audit*
 *.rdp
 
-
 work/linux/bidi-ip-client.cjs
-
 
 *.before-*
 .env*

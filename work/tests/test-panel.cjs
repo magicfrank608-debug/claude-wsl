@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn, spawnSync } = require('node:child_process');
+const { spawnSync } = require('node:child_process');
 const project = path.join(__dirname, '../..');
 const { createPanel, listen } = require('../../panel/server.cjs');
 
@@ -15,7 +15,7 @@ const input = () => ({
     { name: 'A', type: 'hysteria2', server: '198.51.100.1', port: '443', password: 'node-secret', extra: { sni: 'example.com', 'obfs-password': 'obfs-secret' } },
     { name: 'B', type: 'socks5', server: '198.51.100.2', port: 1080 },
   ],
-  exit: { server: '203.0.113.1', port: '1080', username: 'u', password: 'exit-secret' }, egressIp: '8.8.8.8',
+  exit: { type: 'socks5', server: '203.0.113.1', port: '1080', username: 'u', password: 'exit-secret' }, egressIp: '8.8.8.8',
 });
 
 async function fixture(t, overrides = {}) {
@@ -82,7 +82,7 @@ test('secrets stay on the host and are kept only for the same endpoint', async t
 test('invalid input never touches the gate or the files', async t => {
   const f = await fixture(t);
   const bad = [
-    d => { d.nodes = []; }, d => { d.nodes[0].server = 'proxy.example.com'; }, d => { d.nodes[1].name = 'A'; },
+    d => { d.exit.type = 'ss'; }, d => { d.exit.username = ''; }, d => { d.nodes[0].server = 'proxy.example.com'; }, d => { d.nodes[1].name = 'A'; },
     d => { d.nodes[0].extra['skip-cert-verify'] = true; }, d => { d.nodes[0].extra['dialer-proxy'] = 'B'; },
     d => { d.exit.port = 70000; }, d => { d.exit.password = ''; }, d => { d.egressIp = '192.168.1.1'; },
     d => { d.nodes[0].name = 'DIRECT'; }, d => { d.nodes[0].type = 'direct'; },
@@ -131,35 +131,35 @@ test('requests need the token and the exact host and origin', async t => {
   assert.deepEqual(f.calls, []);
 });
 
-test('guest script replaces every embedded address', { skip: process.platform === 'win32' }, async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'guest-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  for (const d of ['usr/local/sbin', 'usr/local/libexec', 'etc/claude-workspace', 'run/claude-egress-guard'])
-    fs.mkdirSync(path.join(root, d), { recursive: true });
-  const at = p => path.join(root, p);
-  const real = f => fs.readFileSync(path.join(project, 'work/linux', f), 'utf8').replaceAll('@@EXPECTED_EGRESS_IPV4@@', '1.1.1.1');
-  // Real assignment lines, but the guard must not touch this machine's firewall.
-  const guard = `#!/bin/sh\necho "$@" >> '${at('calls')}'\nexit 0\n` + real('claude-egress-guard');
-  fs.writeFileSync(at('usr/local/sbin/claude-egress-guard'), guard, { mode: 0o755 });
-  fs.writeFileSync(at('usr/local/sbin/claude-verify-desktop'), real('verify-desktop-isolation.py'), { mode: 0o755 });
-  fs.writeFileSync(at('usr/local/libexec/android-bridge-server.py'), real('android-bridge-server.py'), { mode: 0o755 });
-  const monitor = spawn('python3', ['-c', 'import time; time.sleep(60)', 'claude-egress-guard', 'monitor'], { stdio: 'ignore' });
-  t.after(() => monitor.kill());
-  const gone = new Promise(r => monitor.on('exit', (_, signal) => r(signal)));
-  await new Promise(r => setTimeout(r, 300));
-  fs.writeFileSync(at('run/claude-egress-guard/monitor.pid'), String(monitor.pid));
-  const script = fs.readFileSync(path.join(project, 'panel/set-egress-ip.py'), 'utf8');
-  const run = ip => spawnSync('python3', ['-I', '-', ip], { input: script, encoding: 'utf8', env: { ...process.env, PANEL_TEST_ROOT: root } });
-  assert.notEqual(run('10.0.0.1').status, 0);
-  const r = run('8.8.4.4');
+const generate = dir => {
+  const r = spawnSync(process.execPath, [path.join(dir, '../prepare-proxy.cjs'), '192.0.2.1', '192.0.2.2', 'NIC'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(await gone, 'SIGTERM');
-  assert.equal(fs.readFileSync(at('usr/local/sbin/claude-egress-guard'), 'utf8'), guard.replaceAll('1.1.1.1', '8.8.4.4'));
-  for (const p of ['usr/local/sbin/claude-verify-desktop', 'usr/local/libexec/android-bridge-server.py']) {
-    assert.match(fs.readFileSync(at(p), 'utf8'), /^EXPECTED\s*=\s*'8\.8\.4\.4'/m);
-    assert.equal(fs.statSync(at(p)).mode & 0o777, 0o755);
-  }
-  assert.equal(fs.readFileSync(at('etc/claude-workspace/expected-egress-ip'), 'utf8'), '8.8.4.4\n');
-  assert.equal(run('8.8.4.4').stdout.trim(), 'unchanged');
-  assert.equal(fs.readFileSync(at('calls'), 'utf8'), 'close egress_ip_change\n');
+  return JSON.parse(fs.readFileSync(path.join(dir, 'config.yaml')));
+};
+
+test('an HTTP exit without a login can be reached directly', async t => {
+  const f = await fixture(t);
+  const r = await f.request('/api/apply', { nodes: [], exit: { type: 'http', server: '203.0.113.5', port: 8080, username: '', password: '' }, egressIp: '' });
+  assert.equal(r.json().ok, true, r.text);
+  const config = generate(f.dir);
+  assert.equal(config['proxy-groups'], undefined);
+  assert.deepEqual(config.proxies, [{ type: 'http', server: '203.0.113.5', port: 8080, name: 'Pinned exit' }]);
+  assert.deepEqual(config.rules, ['MATCH,Pinned exit']);
+});
+
+test('upstreams are chained in order and the exit goes through them', async t => {
+  const f = await fixture(t);
+  await f.request('/api/apply', input());
+  const config = generate(f.dir);
+  assert.deepEqual(config['proxy-groups'][0].proxies, ['A', 'B']);
+  assert.equal(config.proxies.at(-1)['dialer-proxy'], 'Upstream fallback');
+  assert.equal(config.proxies.at(-1).udp, false);
+});
+
+test('a failed verification names the address that sites saw', async t => {
+  const guard = ip => ({ start: async () => ({ code: 1, out: '', err: '' }), guardStatus: async () => ({ ...ok, out: JSON.stringify({ open: false, probes: [{ ip }, { ip }] }) }) });
+  const wrong = await fixture(t, guard('9.9.9.9'));
+  assert.match((await wrong.request('/api/start', {})).text, /9\.9\.9\.9/);
+  const silent = await fixture(t, guard(null));
+  assert.match((await silent.request('/api/start', {})).text, /没有响应/);
 });

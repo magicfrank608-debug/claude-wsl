@@ -11,7 +11,6 @@ import struct
 import sys
 import time
 
-EXPECTED='@@EXPECTED_EGRESS_IPV4@@'
 STATE=Path('/run/claude-egress-guard/status.json')
 PROXY='/run/claude-workspace/proxy.sock'
 DNS='/run/claude-workspace/android-dns/resolver.sock'
@@ -21,9 +20,9 @@ def permitted():
     try:
         status=json.loads(STATE.read_text())
         probes=status.get('probes',[])
-        return (status.get('open') and status.get('expected_ip')==EXPECTED
+        return (status.get('open')
             and 0 <= time.time()-status['checked_at'] < 12
-            and len(probes)==2 and all(p.get('ok') and p.get('ip')==EXPECTED for p in probes))
+            and len(probes)==2 and all(p.get('ok') for p in probes))
     except (OSError,ValueError,KeyError):
         return False
 

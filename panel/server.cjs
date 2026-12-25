@@ -55,9 +55,18 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
 
   const requireBinary = () => {
     if (!system.hasProxyBinary(root))
-      throw new config.InputError('缺少 runtime/proxy/mihomo.exe，请先按 work/rebuild/host/README.md 准备工作区。');
+      throw new config.InputError('缺少 runtime/proxy/mihomo.exe，请先运行 Claude-WSL.cmd setup。');
   };
-  const start = step => step('启动代理并核验出口 IP', () => system.start(root));
+  const start = step => step('启动代理并核验出口 IP', async () => {
+    const r = await system.start(root);
+    if (r.code === 0) return r;
+    // The launcher only reports that verification failed; the guard knows what the sites saw.
+    const probes = await status().then(s => s.guard?.probes ?? [], () => []);
+    const seen = [...new Set(probes.map(p => p.ip).filter(Boolean))];
+    if (r.err) throw new Error(tail(r));
+    if (seen.length) throw new Error(`网站看到的 IP 是 ${seen.join('、')}，与预期不符。`);
+    throw new Error('两个检测站点都没有响应。请检查代理的地址、端口和密码。如果都正确，重新运行 Claude-WSL.cmd setup 检查防火墙规则。');
+  });
 
   const actions = {
     validate: async input => { requireBinary(); config.stage(root, input, false); return { ok: true }; },
@@ -76,8 +85,12 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
         if (distro === 'missing')
           return note('启动代理并核验出口 IP', '未安装 Claude-WSL 发行版。代理配置已保存，公网出口 IP 需在部署发行版后再设置。');
         if (saved.egressIp) {
-          const r = await step('锁定公网出口 IP', () => system.setEgressIp(saved.egressIp));
-          if (r.out.includes('android-bridge-stopped')) note('Android 桥接', '已停止，下次使用时需重新启动。');
+          await step('锁定公网出口 IP', async () => {
+            const r = await system.setEgressIp(saved.egressIp);
+            if (r.code !== 0 && /Expected boot/.test(r.err))
+              throw new Error('Linux 端版本过旧，请先运行 Claude-WSL.cmd setup 更新。');
+            return r;
+          });
         }
         await start(step);
       });

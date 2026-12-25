@@ -2,7 +2,7 @@
 set -euo pipefail
 source /etc/claude-workspace/profile.sh
 [[ "$EUID" == 0 ]] || exit 1
-install -d -m 0755 /opt/node /opt/firefox
+install -d -m 0755 /opt/node
 install -d -m 0700 /var/cache/claude-workspace
 download_dir=/var/cache/claude-workspace
 if [[ ! -x /opt/node/bin/node ]]; then
@@ -17,6 +17,10 @@ printf '%s  %s\n' "$node_digest" "$download_dir/node.tar.xz" | sha256sum --check
 tar -xJf "$download_dir/node.tar.xz" --strip-components=1 -C /opt/node
 rm -f -- "$download_dir/SHASUMS256.txt" "$download_dir/node.tar.xz"
 fi
+/opt/node/bin/node --version
+# Firefox belongs to the gui component.
+[[ -x /usr/local/bin/claude-browser && ! -x /opt/firefox/firefox ]] || exit 0
+install -d -m 0755 /opt/firefox
 downloaded=false
 for attempt in {1..4}; do
     if curl --fail --location --silent --show-error --continue-at - --connect-timeout 15 --max-time 900 \
@@ -32,5 +36,4 @@ done
 tar -tf "$download_dir/firefox.tar" >/dev/null
 tar -xf "$download_dir/firefox.tar" --strip-components=1 -C /opt/firefox
 rm -f -- "$download_dir/firefox.tar"
-/opt/node/bin/node --version
 /opt/firefox/firefox --version

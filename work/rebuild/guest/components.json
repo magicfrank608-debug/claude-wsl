@@ -1,0 +1,122 @@
+{
+  "core": {
+    "about": "隔离网络、出口守卫、终端和 Claude Code。始终安装。",
+    "requires": [],
+    "packages": [
+      "bzip2",
+      "ca-certificates",
+      "curl",
+      "dnscrypt-proxy",
+      "file",
+      "gh",
+      "git",
+      "gpg",
+      "iproute2",
+      "jq",
+      "nftables",
+      "procps",
+      "python3-venv",
+      "socat",
+      "xz-utils"
+    ]
+  },
+  "gui": {
+    "about": "Claude Desktop、Firefox、文件管理器、中文输入法和文件查看器，窗口经 WSLg 显示。",
+    "requires": [
+      "core"
+    ],
+    "packages": [
+      "dbus-x11",
+      "desktop-file-utils",
+      "evince",
+      "fcitx5",
+      "fcitx5-config-qt",
+      "fcitx5-frontend-gtk3",
+      "fcitx5-pinyin",
+      "ffmpeg",
+      "fonts-noto-cjk",
+      "fonts-noto-color-emoji",
+      "fonts-noto-core",
+      "gnome-keyring",
+      "libasound2t64",
+      "libavcodec-extra60",
+      "libdbus-glib-1-2",
+      "libgtk-3-0t64",
+      "libnss3",
+      "libxss1",
+      "libxt6t64",
+      "libxtst6",
+      "mousepad",
+      "mpv",
+      "ristretto",
+      "seahorse",
+      "thunar",
+      "xdg-desktop-portal-gtk",
+      "xdg-utils"
+    ]
+  },
+  "desktop": {
+    "about": "独立的 Xfce 桌面，带剪贴板同步，可经 RDP 在本机或 Tailscale 远程使用。",
+    "requires": [
+      "gui"
+    ],
+    "packages": [
+      "gir1.2-gdkpixbuf-2.0",
+      "gir1.2-gtk-3.0",
+      "openssl",
+      "python3-gi",
+      "tigervnc-standalone-server",
+      "xauth",
+      "xfce4-appfinder",
+      "xfce4-panel",
+      "xfce4-screenshooter",
+      "xfce4-session",
+      "xfce4-settings",
+      "xfce4-terminal",
+      "xfdesktop4",
+      "xfwm4",
+      "xrdp",
+      "xserver-xephyr"
+    ]
+  },
+  "ssh": {
+    "about": "隔离环境内的 SSH 服务，供 Windows 上的 Cursor 或 T3 Code 接入。",
+    "requires": [
+      "core"
+    ],
+    "packages": [
+      "openssh-server"
+    ]
+  },
+  "apps": {
+    "about": "Cursor、Codex、ChatGPT、Devin 和 Chrome 的软件源与隔离启动器。应用本身另行安装。",
+    "requires": [
+      "desktop"
+    ],
+    "packages": [
+      "freerdp2-x11",
+      "signify-openbsd",
+      "wmctrl",
+      "x11-utils",
+      "xdotool",
+      "xvfb"
+    ]
+  },
+  "android": {
+    "about": "把安卓模拟器或设备接入同一固定出口。",
+    "requires": [
+      "core"
+    ],
+    "packages": [
+      "redsocks",
+      "wireguard-tools"
+    ]
+  },
+  "devdata": {
+    "about": "用户态 MySQL、Redis 和 MinIO 的启动脚本。程序文件只包含在离线发布包中。",
+    "requires": [
+      "core"
+    ],
+    "packages": []
+  }
+}

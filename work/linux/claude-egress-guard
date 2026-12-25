@@ -16,9 +16,18 @@ import time
 from urllib.parse import urlsplit
 
 STATE = Path('/run/claude-egress-guard')
-EXPECTED = '@@EXPECTED_EGRESS_IPV4@@'
+PIN = Path('/etc/claude-workspace/expected-egress-ip')
 ENDPOINTS = ('https://api.ipify.org', 'https://ipv4.icanhazip.com')
 SELF = '/usr/local/sbin/claude-egress-guard'
+
+def read_pin():
+    try:
+        return str(ipaddress.IPv4Address(PIN.read_text().strip()))
+    except (OSError, ValueError):
+        # Never raise: the deny policy must still load. No address equals this text.
+        return 'unconfigured'
+
+EXPECTED = read_pin()
 STATE.mkdir(mode=0o755, exist_ok=True)
 if len(sys.argv) == 4 and sys.argv[1] == 'worker':
     endpoint, gateway = sys.argv[2:4]
@@ -164,7 +173,7 @@ def close_gate(reason, recoverable=False):
     generation.replace(STATE / 'probe-generation')
     call(['/usr/bin/ss', '-K', 'dst', gateway, 'dport', '=', '17897'], timeout=3)
     status = read_status()
-    status.update(open=False, reason=reason,
+    status.update(open=False, reason=reason, expected_ip=EXPECTED,
                   auto_recovery_eligible=recoverable, recovery_successes=0)
     write_status(status)
 
@@ -350,6 +359,8 @@ elif action == 'monitor':
         started = time.monotonic()
         try:
             with Lock():
+                if read_pin() != EXPECTED:
+                    os.execv(SELF, [SELF, 'monitor'])
                 ensure_policy(current_gateway())
                 evaluate()
         except Exception as error:
@@ -442,8 +453,24 @@ elif action == 'remote-policy':
         start_monitor()
         status = evaluate(resume=was_open)
         print(json.dumps(status))
+elif action == 'set-exit':
+    address = ipaddress.IPv4Address(sys.argv[2] if len(sys.argv) == 3 else '')
+    if not address.is_global or address.is_multicast:
+        raise SystemExit('The exit must be a public unicast IPv4 address.')
+    if str(address) == EXPECTED:
+        raise SystemExit(0)
+    with Lock():
+        # Closed until the launcher verifies the new address. The monitor notices the
+        # new file before its next check and restarts itself.
+        ensure_policy(current_gateway())
+        EXPECTED = str(address)
+        temp = PIN.with_name(PIN.name + '.new')
+        temp.write_text(EXPECTED + '\n')
+        temp.chmod(0o644)
+        temp.replace(PIN)
+        close_gate('exit_changed')
 elif action == 'close':
     with Lock():
         close_gate(sys.argv[2] if len(sys.argv) > 2 else 'manual_close')
 else:
-    raise SystemExit('Expected boot, ensure, resume, close, monitor or status.')
+    raise SystemExit('Expected boot, ensure, resume, set-exit, close, monitor or status.')

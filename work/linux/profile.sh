@@ -6,7 +6,7 @@ export NO_PROXY=localhost,127.0.0.1
 export no_proxy="$NO_PROXY"
 unset ALL_PROXY all_proxy ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
 export PATH="$HOME/.local/bin:/opt/node/bin:/usr/local/bin:/usr/bin:/bin"
-export BROWSER=/usr/local/bin/claude-browser
+if [ -x /usr/local/bin/claude-browser ]; then export BROWSER=/usr/local/bin/claude-browser; fi
 export DISPLAY=:0
 export GALLIUM_DRIVER=d3d12
 export WAYLAND_DISPLAY=wayland-0

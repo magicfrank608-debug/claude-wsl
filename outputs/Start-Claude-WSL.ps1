@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Shell','Claude','Login','Browser','Init','Run','Stop','UpdateDesktop')]
+    [ValidateSet('Shell','Claude','Login','Browser','Init','Run','Stop','UpdateDesktop','InstallApps')]
     [string]$Mode = 'Shell',
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$Command
@@ -145,13 +145,16 @@ $taskAction = switch ($Mode) {
     'Browser' { 'browser' }
     'Run' { 'run' }
     'UpdateDesktop' { 'admin' }
+    'InstallApps' { 'admin' }
 }
+$taskMaintenance = @('/usr/bin/setpriv','--no-new-privs','--bounding-set=-net_admin,-net_raw,-sys_admin,-sys_ptrace,-sys_module,-sys_boot,-sys_time')
 [string[]]$taskLinuxCommand = switch ($Mode) {
     'Claude' { @('/home/claude/.local/bin/claude') + @($Command) }
     'Login' { @('/home/claude/.local/bin/claude','auth','login','--claudeai') + @($Command) }
     'Browser' { if ($Command) { $Command } else { @('about:blank') } }
     'Run' { if (-not $Command) { throw 'Run mode requires a Linux command.' }; $Command }
-    'UpdateDesktop' { @('/usr/bin/setpriv','--no-new-privs','--bounding-set=-net_admin,-net_raw,-sys_admin,-sys_ptrace,-sys_module,-sys_boot,-sys_time','/usr/local/sbin/claude-update-desktop') }
+    'UpdateDesktop' { $taskMaintenance + '/usr/local/sbin/claude-update-desktop' }
+    'InstallApps' { $taskMaintenance + '/usr/local/sbin/claude-install-apps' }
     default { @() }
 }
 if ($Mode -eq 'Run' -and $Command.Count -eq 1 -and $Command[0] -eq '/usr/local/bin/claude-trial-desktop') {
