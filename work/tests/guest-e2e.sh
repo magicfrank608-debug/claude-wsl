@@ -130,7 +130,7 @@ expect 'monitor follows the new address' True verified True
 if $guard set-exit 10.0.0.1 2>/dev/null; then echo 'FAIL a private address was accepted'; exit 1; fi
 
 echo '== projects and tools'
-if workspace run claude-code 2>"$work/error"; then echo 'FAIL Claude Code is not installed yet'; exit 1; fi
+if workspace run /usr/local/bin/claude-code 2>"$work/error"; then echo 'FAIL Claude Code is not installed yet'; exit 1; fi
 grep -q install-apps "$work/error"; echo 'ok   a missing application is explained'
 install -d -o claude -g claude /home/claude/.local/bin /home/claude/projects/demo
 printf '#!/bin/bash\npwd; printf "<%%s>" "$@"\n' >/home/claude/.local/bin/claude; chmod 755 /home/claude/.local/bin/claude
