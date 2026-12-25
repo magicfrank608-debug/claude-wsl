@@ -86,7 +86,7 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex'), re
       current.ok = false;
       if (!current.steps.some(s => s.state === 'failed'))
         current.steps.push({ name: title, state: 'failed', detail: e.message });
-    } finally { current.running = false; }
+    } finally { current.running = false; system.saveJob?.(root, current); }
     return current;
   }
 

@@ -27,11 +27,11 @@ async function fixture(t, overrides = {}) {
   fs.copyFileSync(path.join(project, 'work/rebuild/guest/components.json'), path.join(root, 'work/rebuild/guest/components.json'));
   fs.mkdirSync(path.join(root, 'work/linux'));
   if (overrides.version) fs.writeFileSync(path.join(root, 'version.txt'), overrides.version);
-  const calls = [];
+  const calls = [], jobs = [];
   const log = name => async (...a) => { calls.push(name === 'ip' ? `ip ${a[0]}` : name); return ok; };
   const system = {
     distro: async () => 'running', hasProxyBinary: () => true, protect: log('protect'), closeGate: log('close'),
-    setEgressIp: log('ip'), start: log('start'), stop: log('stop'),
+    setEgressIp: log('ip'), start: log('start'), stop: log('stop'), saveJob: (_, job) => { jobs.push(job); },
     guardStatus: async () => ({ ...ok, out: JSON.stringify({ open: true, monitor_alive: true, expected_ip: '8.8.8.8', kernel_lease: 'elements = { 172.20.0.1 }' }) }),
     checks: async () => ({ ...ok, out: '[{"Name":"Node.js","Ok":true,"Detail":"22","Later":false}]' }),
     guestState: async () => ({ ...ok, out: 'complete\n["core"]' }),
@@ -48,7 +48,7 @@ async function fixture(t, overrides = {}) {
     req.on('error', reject); req.end(data && JSON.stringify(data));
   });
   const json = f => JSON.parse(fs.readFileSync(path.join(dir, f)));
-  return { dir, calls, request, json };
+  return { dir, calls, jobs, request, json };
 }
 
 test('apply closes the gate before changing anything and reopens last', async t => {
@@ -201,6 +201,20 @@ test('a failing script marks its step and shows the last lines', async t => {
   assert.equal(job.ok, false);
   assert.deepEqual(job.steps.map(s => [s.name, s.state]), [['更新 Linux 环境', 'failed']]);
   assert.match(job.steps[0].detail, /something broke/);
+  assert.deepEqual(f.jobs.map(j => [j.title, j.ok, j.log.at(-1)]), [['更新', false, 'something broke']]);
+});
+
+test('the last operations are kept for the diagnostic report', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jobs-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { saveJob } = require('../../panel/system.cjs');
+  saveJob(root, { title: 'no runtime folder', ok: true, steps: [] });
+  fs.mkdirSync(path.join(root, 'runtime'));
+  for (let i = 0; i < 7; i++) saveJob(root, { title: `job ${i}`, ok: i !== 6, steps: [{ name: 's', state: 'failed', detail: 'd' }], log: ['a', 'b'] });
+  const jobs = JSON.parse(fs.readFileSync(path.join(root, 'runtime/panel-jobs.json')));
+  assert.deepEqual(jobs.map(j => j.title), ['job 2', 'job 3', 'job 4', 'job 5', 'job 6']);
+  assert.deepEqual(jobs.map(j => j.log.length), [0, 0, 0, 0, 2]);
+  assert.match(jobs[4].at, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
 });
 
 test('destructive and malformed installation requests are refused', async t => {

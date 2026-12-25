@@ -85,7 +85,10 @@ deploy)
     check 'personal files are restored' guest grep -q mine /home/claude/projects/keep ;;
 mihomo)
     setup 1 -ExpectedIp 8.8.8.8 -Components core -Image "$work/ubuntu.wsl" -Mihomo /bin/true
-    check 'Linux is ready, mihomo is not' complete
+    check 'stops before Ubuntu without mihomo' test ! -e "$FAKE_ROOT/runtime/proxy/mihomo.exe"
+    setup 0 "${new[@]}"
+    check 'continues' complete
+    rm "$FAKE_ROOT/runtime/proxy/mihomo.exe"
     setup 0 -Mihomo "$work/mihomo"
     check 'an update adds mihomo' test -e "$FAKE_ROOT/runtime/proxy/mihomo.exe" ;;
 import)
