@@ -16,7 +16,10 @@ def command(argv, timeout=30, env=None):
 
 
 def direct_blocked(address, port, family=socket.AF_INET, udp=False):
-    sock = socket.socket(family, socket.SOCK_DGRAM if udp else socket.SOCK_STREAM)
+    try:
+        sock = socket.socket(family, socket.SOCK_DGRAM if udp else socket.SOCK_STREAM)
+    except OSError:
+        return True  # The kernel does not provide this address family.
     sock.settimeout(2)
     try:
         if udp:
