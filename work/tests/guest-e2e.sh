@@ -17,7 +17,8 @@ if [[ "${1:-}" != inside ]]; then
     cat "$work/resolv.conf" >/etc/resolv.conf
     userdel -r ubuntu 2>/dev/null || true  # Container images ship this user; WSL images do not.
     echo '== install core only'
-    bash "$src/work/linux/bootstrap.sh" --ip 8.8.8.8 >"$work/apt.log" 2>&1 --with core || { tail -40 "$work/apt.log"; exit 1; }
+    bash "$src/work/linux/bootstrap.sh" --ip 8.8.8.8 --proxy http://127.0.0.1:9 >"$work/apt.log" 2>&1 --with core || { tail -40 "$work/apt.log"; exit 1; }
+    grep -q 'Connecting directly' "$work/apt.log" && echo 'ok   an unreachable proxy does not stop the installation'
     tail -2 "$work/apt.log"
     grep -q claude-workspace /home/claude/.bashrc
     [[ -x "$guard" && ! -e /usr/local/bin/claude-browser && ! -e /etc/claude-remote-desktop ]]

@@ -18,6 +18,7 @@ $ProgressPreference = 'SilentlyContinue'
 $env:WSL_UTF8 = '1'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot 'Native-Process.ps1')
+. (Join-Path $PSScriptRoot 'Download.ps1')
 $name = 'Claude-WSL'
 $firewallRule = 'Claude-WSL-Proxy'
 $root = Split-Path -Parent $PSScriptRoot
@@ -73,22 +74,12 @@ function Write-Checks($Checks) {
         Write-Host "$state $($check.Name)：$($check.Detail)" -ForegroundColor $color
     }
 }
-function Save-Download([string]$Url, [string]$Target, [string]$Sha256) {
-    Write-Host "正在下载 $Url"
-    & (Join-Path $env:SystemRoot 'System32/curl.exe') --fail --location --retry 3 --progress-bar --output $Target $Url
-    if ($LASTEXITCODE -ne 0) { throw "下载失败：$Url" }
-    if ((Get-FileHash -LiteralPath $Target -Algorithm SHA256).Hash -ne $Sha256) {
-        Remove-Item -LiteralPath $Target
-        throw "下载的文件校验不一致：$Url"
-    }
-}
-function Get-WebText([string]$Url) {
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $content = (Invoke-WebRequest -UseBasicParsing -Uri $Url -Headers @{'User-Agent'='claude-wsl-setup'}).Content
-    if ($content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($content) } else { $content }
-}
 function Get-UbuntuImage {
     Write-Phase '下载 Ubuntu'
+    Start-DownloadProxy
+    try { Save-UbuntuImage } finally { Stop-DownloadProxy }
+}
+function Save-UbuntuImage {
     $base = 'https://releases.ubuntu.com/noble/'
     $entry = [regex]::Matches((Get-WebText ($base + 'SHA256SUMS')), '(?m)^([0-9a-f]{64})\s+\*?(ubuntu-24\.04[0-9.]*-wsl-amd64\.wsl)\s*$') | Select-Object -Last 1
     if (!$entry) { throw "没有在 $base 找到 WSL 镜像。可以手动下载后用 -Image 指定。" }
@@ -276,9 +267,22 @@ function Connect-Workspace {
     while (!(Test-GateOpen)) { Start-Sleep -Seconds 3 }
     $true
 }
+# 127.0.0.1 in WSL is not the one in Windows, so apt reaches the proxy at the WSL gateway, where the
+# firewall rule of the dedicated proxy applies. Only during a first installation, before the workspace can run.
+function Start-PackageProxy {
+    if (!(Get-SystemProxy 'http://archive.ubuntu.com/') -and !(Test-Path -LiteralPath (Join-Path $proxyDirectory 'exit.json'))) { return }
+    Install-FirewallRule
+    $routes = @((& $wsl -d $name -u root --exec ip -j route | ConvertFrom-Json) | ForEach-Object { $_ })
+    $default = $routes | Where-Object dst -eq 'default' | Select-Object -First 1
+    $connected = $routes | Where-Object { $_.prefsrc -and $_.dev -eq $default.dev } | Select-Object -First 1
+    if ($default.gateway -and $connected.prefsrc) {
+        Start-DownloadProxy $default.gateway 17897 $connected.prefsrc @($wsl, '-d', $name, '-u', 'root', '--exec', '/usr/bin/curl')
+    }
+}
 function Install-Distribution {
     Read-ExpectedIp
     [IO.File]::WriteAllText($record, (@{unfinished=@($Components -split ',')} | ConvertTo-Json -Compress))
+    Install-Proxy  # First, because it also carries the other downloads.
     if (!((Get-Distributions) -contains $name)) {
         if (!$Image) { $script:Image = Get-UbuntuImage }
         # Removing a distribution can leave its empty directory behind, and an interrupted import its disk.
@@ -294,11 +298,15 @@ function Install-Distribution {
         # Ends a package manager that still runs, and lets WSL write its DNS settings again.
         & $wsl --terminate $name | Out-Null
     }
-    Write-Phase '安装 Linux 环境'
-    Copy-GuestSources
-    $options = @('--ip', $ExpectedIp, '--with', $Components)
-    if ($Proxy) { $options += @('--proxy', $Proxy) }
-    Invoke-Guest (@('/bin/bash', "$stage/work/linux/bootstrap.sh") + $options) '安装未完成。如果提示网络不可达，先运行 wsl --shutdown（会关闭所有 WSL 发行版）。然后重新运行 setup 即可继续。'
+    try {
+        if (!$Proxy) { Start-PackageProxy }
+        Write-Phase '安装 Linux 环境'
+        Copy-GuestSources
+        $options = @('--ip', $ExpectedIp, '--with', $Components)
+        # A proxy that the user named is the only way. One that setup found may be left out.
+        if ($Proxy) { $options += @('--proxy', $Proxy) } elseif ($downloadProxy) { $options += @('--try-proxy', $downloadProxy) }
+        Invoke-Guest (@('/bin/bash', "$stage/work/linux/bootstrap.sh") + $options) '安装未完成。如果提示网络不可达，先运行 wsl --shutdown（会关闭所有 WSL 发行版）。然后重新运行 setup 即可继续。'
+    } finally { Stop-DownloadProxy }
 }
 function Update-Distribution {
     Write-Host '更新会重启 Claude-WSL，其中正在运行的程序会被结束。主目录里你改过的配置会保留，被替换的文件会先备份。'

@@ -366,3 +366,32 @@ test('updates are refused when there is nothing to do or it is unsafe', async t 
   fs.mkdirSync(path.join(clone.dir, '../../.git'));
   assert.match((await clone.request('/api/update-project', {})).text, /git pull/);
 });
+
+test('the download proxy uses the system proxy, then the node, and spares the fixed exit', async t => {
+  const f = await fixture(t);
+  const root = path.join(f.dir, '../..');
+  fs.mkdirSync(path.join(root, 'outputs'));
+  fs.copyFileSync(path.join(project, 'outputs/Download-Proxy.cjs'), path.join(root, 'outputs/Download-Proxy.cjs'));
+  const make = (...more) => {
+    const r = spawnSync(process.execPath, [path.join(root, 'outputs/Download-Proxy.cjs'), '192.0.2.1', '17897', '192.0.2.2', 'http://archive.ubuntu.com/ubuntu/', ...more], { encoding: 'utf8' });
+    return { ...r, config: r.status === 0 && f.json('download.yaml') };
+  };
+  const last = c => c['proxy-groups'].at(-1).proxies;
+  assert.equal(make().status, 1, 'nothing to use');
+  assert.deepEqual(fs.readdirSync(f.dir), []);
+
+  let { config } = make('http://127.0.0.1:7890');
+  assert.deepEqual(config.proxies, [{ name: 'Windows system proxy', type: 'http', server: '127.0.0.1', port: 7890 }]);
+  assert.deepEqual([config['bind-address'], config['lan-allowed-ips']], ['192.0.2.1', ['192.0.2.2/32']]);
+
+  await f.request('/api/apply', input());
+  const r = make('http://127.0.0.1:7890');
+  assert.deepEqual(last(r.config), ['Windows system proxy', 'Upstream fallback']);
+  assert.doesNotMatch(JSON.stringify(r.config), /exit-secret/);
+  assert.doesNotMatch(r.stdout + r.stderr, /secret|198\.51/);
+  assert.ok(!fs.existsSync(path.join(f.dir, 'config.yaml')), 'the files of the dedicated proxy stay as they are');
+
+  await f.request('/api/apply', { ...input(), nodes: [] });
+  ({ config } = make());
+  assert.deepEqual([last(config), config.proxies.length], [['Pinned exit'], 1]);
+});
