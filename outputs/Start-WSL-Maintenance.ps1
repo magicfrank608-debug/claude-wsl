@@ -1,11 +1,11 @@
-param([ValidateSet('Shell','UpdateApps','Check')][string]$Mode='Shell')
+﻿param([ValidateSet('Shell','UpdateApps','Check')][string]$Mode='Shell')
 $ErrorActionPreference='Stop'
 $env:WSL_UTF8='1'
 $launcher=Join-Path $PSScriptRoot 'Start-Claude-WSL.ps1'
 # Keep the existing launcher's exit in a separate PowerShell process.
 $engine=(Get-Process -Id $PID).Path
 & $engine -NoProfile -ExecutionPolicy Bypass -File $launcher -Mode Init
-if($LASTEXITCODE -ne 0){throw 'Fixed-exit initialization failed. Maintenance was not started.'}
+if($LASTEXITCODE -ne 0){throw '固定 IP 没有通过核验，所以没有开始。请先点“恢复网络”。'}
 $routes=& wsl.exe -d Claude-WSL -u root --exec ip -j route
 if($LASTEXITCODE -ne 0){throw 'Could not read the WSL gateway.'}
 $routeObjects=$routes | ConvertFrom-Json

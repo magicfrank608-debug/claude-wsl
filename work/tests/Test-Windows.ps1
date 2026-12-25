@@ -7,8 +7,9 @@ param(
     # update, replace: the same functions after updating or replacing the first public version.
     # components, maintain: only adding components, or updating all packages.
     # reinstall: only the effect on another distribution, then a reinstallation.
+    # uninstall: another folder takes over the settings, then removes everything.
     # resume: the first installation fails half-way and the panel continues it.
-    [ValidateSet('new', 'update', 'replace', 'components', 'maintain', 'reinstall', 'resume')][string]$Case = 'new',
+    [ValidateSet('new', 'update', 'replace', 'components', 'maintain', 'reinstall', 'uninstall', 'resume')][string]$Case = 'new',
     [string]$OldSource,         # Checkout of the first public version, for update and replace
     [string]$OldImage           # Snapshot of its installation. Created when missing
 )
@@ -87,7 +88,7 @@ if ($Case -in 'update', 'replace') {
     }
     & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/test -s /home/claude/projects/keep.txt
     Confirm-That ($LASTEXITCODE -eq 0) 'projects are kept'
-} elseif ($Case -in 'components', 'maintain', 'reinstall') {
+} elseif ($Case -in 'components', 'maintain', 'reinstall', 'uninstall') {
     Step 'install the core'
     Invoke-Script 'Setup.ps1' @('-Yes', '-Components', 'core', '-ExpectedIp', $public, '-Image', $Image, '-Mihomo', $Mihomo)
     # This machine is thrown away, so packages need not reach the disk one by one.
@@ -254,6 +255,31 @@ try {
         Write-Host 'ok   personal files are restored into a new system'
         Invoke-Launcher 'Claude' @('--version')
         Invoke-Launcher 'Stop'
+    }
+    if ($Case -eq 'uninstall') {
+        Step 'a new version in another folder takes over'
+        Invoke-Launcher 'Init'
+        $copy = Join-Path $scratch 'new folder'
+        $null = New-Item -ItemType Directory -Path (Join-Path $copy 'runtime')
+        foreach ($item in 'outputs', 'panel', 'work', 'Claude-WSL.cmd') { Copy-Item -LiteralPath (Join-Path $root $item) -Destination $copy -Recurse }
+        foreach ($item in 'prepare-proxy.cjs', 'subscription.cjs', 'clash-groups.cjs', 'vendor') { Copy-Item -LiteralPath (Join-Path $root "runtime/$item") -Destination (Join-Path $copy 'runtime') -Recurse }
+        $newProxy = Join-Path $copy 'runtime\proxy\mihomo.exe'
+        & (Join-Path $copy 'outputs/Setup.ps1') -Adopt
+        Confirm-That ($LASTEXITCODE -eq 0 -and (Get-NetFirewallRule -Name Claude-WSL-Proxy | Get-NetFirewallApplicationFilter).Program -eq $newProxy) 'settings and firewall rule moved'
+        & (Join-Path $copy 'outputs/Start-Claude-WSL.ps1') -Mode Init
+        Confirm-That ($LASTEXITCODE -eq 0) 'the new folder opens the verified exit'
+        $owner = (Get-Process -Id (Get-NetTCPConnection -State Listen -LocalPort 17897).OwningProcess).Path
+        Confirm-That ($owner -eq $newProxy) "its proxy replaced the old one: $owner"
+
+        Step 'uninstall'
+        & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/projects/keep.txt
+        & (Join-Path $copy 'outputs/Setup.ps1') -Uninstall -Yes
+        Confirm-That ($LASTEXITCODE -eq 0) 'it ends without an error'
+        Confirm-That (@(& wsl.exe --list --quiet | ForEach-Object { $_.Trim() }) -notcontains 'Claude-WSL') 'the distribution is gone'
+        Confirm-That (!(Get-NetFirewallRule -Name Claude-WSL-Proxy -ErrorAction SilentlyContinue)) 'the firewall rule is gone'
+        Confirm-That (!(Test-Path -LiteralPath (Split-Path -Parent $newProxy))) 'the proxy and its settings are gone'
+        $archive = (Get-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'Claude-WSL-Backup/pending.json') -Raw | ConvertFrom-Json).archive
+        Confirm-That ((& tar.exe -tzf $archive) -contains 'projects/keep.txt') 'personal files are in the backup'
     }
     Write-Host "`nAll Windows tests passed."
 } finally {

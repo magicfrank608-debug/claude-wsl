@@ -7,7 +7,9 @@ const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
 const config = require('./config.cjs');
 const subscription = require('../runtime/subscription.cjs');
 
-const tail = r => (r.err || r.out || `退出码 ${r.code}`).slice(-800);
+// Windows PowerShell adds the place in the script to an error, which only hides the message.
+const plain = text => text.replace(/^(?:At |所在位置 ).*:\d+ .*(?:\r?\n[ +].*)*$/gm, '').trim();
+const tail = r => (plain(r.err) || r.out || `退出码 ${r.code}`).slice(-800);
 
 // Written by GitHub into its archives. A clone has a placeholder instead.
 function readVersion(root) {
@@ -31,6 +33,8 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex'), re
   let job = null;
   let pending = null; // A loaded subscription that is not saved yet.
   const version = readVersion(root);
+  // Phases of Setup.ps1 that begin once the Linux files are in place.
+  const DEPLOYED = ['核验固定 IP', '安装应用'];
   const guestFile = path.join(root, 'runtime', 'guest-version');
   let latest = null; // { sha, date, at }
 
@@ -146,6 +150,7 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex'), re
     let list = [];
     try { list = JSON.parse(checks.out.slice(checks.out.indexOf('['))); } catch { list = [{ Name: '环境检查', Ok: false, Later: false, Detail: tail(checks) }]; }
     return {
+      oldCopy: list.find(c => c.Name === '旧版文件夹')?.Detail ?? null,
       checks: list.map(c => ({ name: c.Name, ok: c.Ok, later: c.Later, detail: c.Detail })),
       components: Object.entries(manifest()).map(([name, c]) => ({ name, label: c.label, about: c.about, requires: c.requires, offline: Boolean(c.offline) })),
       distro, installed, unfinished, old,
@@ -172,10 +177,19 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex'), re
     // The launcher only reports that verification failed; the guard knows what the sites saw.
     const probes = await status().then(s => s.guard?.probes ?? [], () => []);
     const seen = [...new Set(probes.map(p => p.ip).filter(Boolean))];
-    if (r.err) throw new Error(tail(r));
-    if (seen.length) throw new Error(`网站看到的 IP 是 ${seen.join('、')}，与预期不符。`);
+    const hint = '\n如果这就是供应商给你的固定 IP，请把“最终出口 IP”改成它，再点“保存并应用”。如果不认识这个地址，不要改，请检查代理信息。';
+    if (r.err) throw new Error(tail(r) + (r.err.includes('网站看到的 IP 是') ? hint : ''));
+    if (seen.length) throw new Error(`网站看到的 IP 是 ${seen.join('、')}，与预期不符。${hint}`);
     throw new Error('两个检测站点都没有响应。请检查订阅是否可用，以及固定 IP 代理的地址、端口和密码。如果都正确，点“更新”会重新检查防火墙规则。');
   });
+
+  // One long step. Answers at once; the page follows it through the status.
+  function follow(title, name, execute) {
+    if (job?.running) throw Object.assign(new Error('另一项操作正在进行。'), { status: 409 });
+    runJob(title, () => runScript(execute), { log: ['== ' + title], percent: null }).catch(() => {});
+    job.steps.push({ name, state: 'running', detail: '' });
+    return job;
+  }
 
   const actions = {
     validate: async input => { requireBinary(); config.stage(root, input, false, pending); return { ok: true }; },
@@ -229,10 +243,38 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex'), re
       const running = runJob(title, async step => {
         if (fresh) await step('保存代理设置', () => saveProxy(proxy));
         const digest = guestDigest(root);
-        await runScript(onText => system.setup(root, args, onText));
+        try { await runScript(onText => system.setup(root, args, onText)); }
+        catch (e) {
+          // An application that could not be downloaded does not make the Linux files old.
+          if (job.steps.some(s => DEPLOYED.includes(s.name))) fs.writeFileSync(guestFile, digest);
+          throw e;
+        }
         fs.writeFileSync(guestFile, digest);
         job.setup = false;
         await step('确认固定 IP', verifyExit);
+      }, { setup: true, log: [], percent: null });
+      running.catch(() => {});
+      await Promise.race([running, new Promise(resolve => setTimeout(resolve, 50))]);
+      return job;
+    },
+    // The settings of a copy in another folder. Its proxy is replaced when this one starts.
+    adopt: () => runJob('沿用旧版设置', async step => {
+      const { dir } = config.paths(root);
+      await step('复制设置和代理程序', async () => {
+        fs.mkdirSync(dir, { recursive: true });
+        const acl = await system.protect(dir);
+        if (acl.code !== 0) throw new Error('无法收紧私有目录权限：' + tail(acl));
+        return system.setup(root, ['-Adopt']);
+      });
+      // The firewall now admits only the proxy of this folder.
+      if (await system.distro() === 'running') await start(step);
+    }),
+    uninstall: async ({ confirm, backup }) => {
+      if (confirm !== true || typeof backup !== 'boolean') throw new config.InputError('请先确认卸载。');
+      const running = runJob('卸载', async (step, note) => {
+        await runScript(onText => system.setup(root, ['-Uninstall', ...(backup ? [] : ['-NoBackup'])], onText));
+        pending = null;
+        note('最后一步', `关掉黑色窗口，再删除这个文件夹：${root}\n如果之后其他 WSL 程序不能联网，请重启电脑。`);
       }, { setup: true, log: [], percent: null });
       running.catch(() => {});
       await Promise.race([running, new Promise(resolve => setTimeout(resolve, 50))]);
@@ -264,8 +306,9 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex'), re
       if (await system.distro() === 'running') await start(step);
     }),
     open: async ({ name }) => {
-      if (!['code', 'desktop', 'browser', 'files', 'trial', 'import-files', 'import-folder', 'import-project', 'paste', 'export'].includes(name)) throw new config.InputError('请求格式不正确。');
-      system.open(root, name);
+      if (!['code', 'desktop', 'browser', 'files', 'trial', 'import-files', 'import-folder', 'import-project', 'paste', 'export', 'diagnose'].includes(name)) throw new config.InputError('请求格式不正确。');
+      // The result of these is only shown in their window.
+      system.open(root, name, name.startsWith('import-') || ['paste', 'export', 'diagnose'].includes(name));
       return { ok: true };
     },
     'update-check': () => checkUpdate(true),
@@ -285,12 +328,8 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex'), re
       return runJob(title, step => step(title, () => system.assist(root, what)));
     },
     shortcut: () => runJob('创建桌面快捷方式', step => step('创建桌面快捷方式', () => system.assist(root, 'shortcut'))),
-    apps: async () => {
-      const running = runJob('安装应用', () => runScript(onText => system.installApps(root, onText)), { log: ['== 安装应用'], percent: null });
-      running.catch(() => {});
-      job.steps.push({ name: '下载并安装应用', state: 'running', detail: '' });
-      return job;
-    },
+    apps: () => follow('安装应用', '下载并安装应用', onText => system.installApps(root, onText)),
+    'update-apps': () => follow('更新应用和系统补丁', '下载并安装更新', onText => system.updateApps(root, onText)),
     start: () => { requireBinary(); return runJob('恢复网络', start); },
     close: () => runJob('立即断网', async (step, note) => {
       if (await system.distro() !== 'running') return note('关闭出口', '发行版未运行，本来就没有网络。');

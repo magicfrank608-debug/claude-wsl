@@ -10,6 +10,9 @@ param(
     [switch]$Reinstall,          # Back up personal files, delete the old installation, install and restore
     [switch]$Yes,                # Ask nothing
     [switch]$ProxyOnly,          # Only download mihomo
+    [switch]$Adopt,              # Take over the settings of a copy in another folder
+    [switch]$Uninstall,          # Back up personal files, then remove everything
+    [switch]$NoBackup,           # With -Uninstall: no backup
     [switch]$CheckOnly,
     [switch]$Json                # With -CheckOnly: print the result for the control panel
 )
@@ -65,7 +68,44 @@ function Get-Checks {
     New-Check 'mihomo' (Test-Path -LiteralPath $proxyExe) 'runtime/proxy/mihomo.exe' -Later
     New-Check '防火墙规则' (Test-FirewallRule) '允许 WSL 访问专用代理' -Later
     New-Check '发行版' ((Get-Distributions) -contains $name) $name -Later
-    New-Check '代理配置' (Test-Path -LiteralPath (Join-Path $proxyDirectory 'exit.json')) '用 .\Claude-WSL panel 填写' -Later
+    New-Check '代理配置' (Test-Path -LiteralPath (Join-Path $proxyDirectory 'exit.json')) '在界面里填写' -Later
+    $old = Find-OldCopy
+    if ($old) { New-Check '旧版文件夹' $false $old -Later }  # The panel offers to take over its settings.
+}
+# The settings live in the program folder, so a new version in a new folder starts without them.
+# The firewall rule and a running proxy both tell where the previous one is.
+function Find-OldCopy {
+    if (Test-Path -LiteralPath (Join-Path $proxyDirectory 'exit.json')) { return }
+    $programs = @(Get-NetFirewallRule -Name $firewallRule -ErrorAction SilentlyContinue | Get-NetFirewallApplicationFilter | ForEach-Object { $_.Program }) +
+        @(Get-Process -Name mihomo -ErrorAction SilentlyContinue | ForEach-Object { $_.Path })
+    foreach ($program in $programs) {
+        if ($program -notmatch '^(.+)[\\/]runtime[\\/]proxy[\\/]mihomo\.exe$') { continue }
+        $folder = $Matches[1]
+        if ($folder -ne $root -and (Test-Path -LiteralPath (Join-Path $folder 'runtime/proxy/exit.json'))) { return $folder }
+    }
+}
+function Copy-OldSettings {
+    $old = Find-OldCopy
+    if (!$old) { throw '没有找到旧版的设置。请直接填写。' }
+    $source = Join-Path $old 'runtime/proxy'
+    & node.exe (Join-Path $root 'runtime/prepare-proxy.cjs') --check-inputs $source
+    if ($LASTEXITCODE -ne 0) { throw '旧版的代理设置不完整，没有沿用。请直接填写。' }
+    Write-Host "正在沿用 $old 的设置"
+    $null = New-Item -ItemType Directory -Force -Path $proxyDirectory
+    $settings = 'subscription.json', 'subscription-*.yaml', 'upstreams.json', 'node.json', 'approved-exit.pin'
+    foreach ($item in $settings) {
+        Remove-Item -Path (Join-Path $proxyDirectory $item) -Force -ErrorAction SilentlyContinue
+        Get-ChildItem -LiteralPath $source -File -Filter $item | Copy-Item -Destination $proxyDirectory -Force
+    }
+    if (!(Test-Path -LiteralPath $proxyExe)) { Copy-Item -LiteralPath (Join-Path $source 'mihomo.exe') -Destination $proxyExe }
+    foreach ($item in 'components.json', 'guest-version') {
+        $from = Join-Path $old "runtime/$item"
+        if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from -Destination (Join-Path $root 'runtime') -Force }
+    }
+    Install-FirewallRule
+    if (!(Test-FirewallRule)) { throw '没有获得管理员权限，所以没有沿用。请再试一次，在弹出的窗口中点“是”。' }
+    # Last, because this file means that the folder has settings.
+    Copy-Item -LiteralPath (Join-Path $source 'exit.json') -Destination $proxyDirectory
 }
 function Write-Checks($Checks) {
     foreach ($check in $Checks) {
@@ -82,7 +122,7 @@ function Get-UbuntuImage {
 function Save-UbuntuImage {
     $base = 'https://releases.ubuntu.com/noble/'
     $entry = [regex]::Matches((Get-WebText ($base + 'SHA256SUMS')), '(?m)^([0-9a-f]{64})\s+\*?(ubuntu-24\.04[0-9.]*-wsl-amd64\.wsl)\s*$') | Select-Object -Last 1
-    if (!$entry) { throw "没有在 $base 找到 WSL 镜像。可以手动下载后用 -Image 指定。" }
+    if (!$entry) { throw "没有在 $base 找到 WSL 镜像。请稍后再试。" }
     $target = Join-Path $downloads $entry.Groups[2].Value
     if (!(Test-Path -LiteralPath $target) -or (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne $entry.Groups[1].Value) {
         Save-Download ($base + $entry.Groups[2].Value) $target $entry.Groups[1].Value
@@ -93,7 +133,7 @@ function Get-Mihomo {
     Write-Phase '下载 mihomo'
     $release = Get-WebText 'https://api.github.com/repos/MetaCubeX/mihomo/releases/latest' | ConvertFrom-Json
     $asset = $release.assets | Where-Object name -match '^mihomo-windows-amd64-compatible-v[0-9.]+\.zip$' | Select-Object -First 1
-    if (!$asset -or $asset.digest -notmatch '^sha256:([0-9a-f]{64})$') { throw '没有找到可校验的 mihomo 发布文件。可以手动下载后用 -Mihomo 指定。' }
+    if (!$asset -or $asset.digest -notmatch '^sha256:([0-9a-f]{64})$') { throw '没有找到可校验的 mihomo 发布文件。请稍后再试。' }
     $sha256 = $Matches[1]
     $archive = Join-Path $downloads $asset.name
     Save-Download $asset.browser_download_url $archive $sha256
@@ -151,20 +191,23 @@ Remove-NetFirewallRule -Name '$firewallRule' -ErrorAction SilentlyContinue
 `$null = New-NetFirewallRule -Name '$firewallRule' -DisplayName 'Claude-WSL proxy (WSL only)' -Direction Inbound -Action Allow ``
     -Program '$program' -Protocol TCP -LocalPort 17897 -RemoteAddress LocalSubnet -Profile Any
 "@
-    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
     Write-Host '正在添加防火墙规则，请在弹出的窗口中允许管理员权限。'
+    if (!(Invoke-Elevated $command)) { Write-Host '没有添加防火墙规则。如果出口检测无响应，请在界面点“更新”，它会再添加一次。' -ForegroundColor Yellow }
+}
+function Invoke-Elevated([string]$Command) {
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Command))
     $arguments = @{FilePath=(Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'); Wait=$true; PassThru=$true; WindowStyle='Hidden'
         ArgumentList=@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)}
     $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     if (!$admin) { $arguments.Verb = 'RunAs' }
     try { $result = Start-Process @arguments } catch { $result = $null }
-    if (!$result -or $result.ExitCode -ne 0) { Write-Host '没有添加防火墙规则。如果出口检测无响应，请重新运行 setup。' -ForegroundColor Yellow }
+    [bool]($result -and $result.ExitCode -eq 0)
 }
 # False for an installation that stopped half-way: deploy.py writes wsl.conf last.
 function Test-Installed {
     $probe = 'if test -x /usr/local/sbin/claude-egress-guard && grep -q claude-egress-guard /etc/wsl.conf; then echo complete; else echo unfinished; fi'
     $state = "$(& $wsl -d $name -u root --exec /bin/bash -c $probe | Select-Object -Last 1)".Trim()
-    if ($state -notin 'complete', 'unfinished') { throw "WSL 无法启动 $name，所以没有改动它。请重启电脑再试。如果仍然这样，而且确定里面没有需要的文件，请运行 wsl --unregister $name，再重新安装。" }
+    if ($state -notin 'complete', 'unfinished') { throw 'WSL 无法启动 Claude-WSL，所以没有改动它。请重启电脑再试。如果仍然这样，而且确定里面没有需要的文件，请在界面点“卸载”，取消备份，再重新安装。' }
     $state -eq 'complete'
 }
 # Only for an unfinished installation, and only when Linux positively says so. The account
@@ -250,6 +293,48 @@ function Remove-Distribution([bool]$Complete, $Resume) {
     # Older versions leave their firewall rules in the shared WSL network.
     & $wsl --shutdown
 }
+# Leaves nothing behind except this folder, the backups and what the user made elsewhere.
+function Uninstall-Everything {
+    $exists = (Get-Distributions) -contains $name
+    $archive = $null
+    # A backup that was never restored holds the real files, so it stays the pending one.
+    $saved = Get-PendingBackup
+    if ($exists -and !$NoBackup) {
+        $archive = if (!(Test-Installed) -and (Test-NoPersonalFiles)) { Write-Host '里面还没有个人文件，不需要备份。' } else { Backup-Personal }
+    }
+    if (!$Yes) {
+        Write-Host "`n接下来会永久删除 $name、代理设置和防火墙规则。没有备份的文件会丢失。" -ForegroundColor Yellow
+        if ((Read-Host '输入 DELETE 确认') -cne 'DELETE') { throw '已取消，没有卸载。' }
+    }
+    if ($exists) {
+        Write-Phase '删除 Linux 环境'
+        $null = New-Item -ItemType Directory -Force -Path $proxyDirectory  # The launcher keeps its lock there.
+        # A broken distribution must not prevent its removal.
+        try { & (Join-Path $PSScriptRoot 'Start-Claude-WSL.ps1') -Mode Stop } catch { Write-Host $_.Exception.Message -ForegroundColor Yellow }
+        $new = $archive -and !$saved
+        if ($new) { @{archive=$archive; ip=''} | ConvertTo-Json | Set-Content -LiteralPath $pending -Encoding UTF8 }
+        & $wsl --unregister $name
+        if ($LASTEXITCODE -ne 0) { if ($new) { Remove-Item -LiteralPath $pending }; throw '无法删除 Linux 环境。请重启电脑再试。' }
+        # WSL can leave the empty folder behind.
+        if ((Test-Path -LiteralPath $InstallDirectory) -and !(Get-ChildItem -LiteralPath $InstallDirectory -Force)) { Remove-Item -LiteralPath $InstallDirectory }
+    }
+    Write-Phase '删除代理程序和设置'
+    foreach ($process in @(Get-Process -Name mihomo -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq [IO.Path]::GetFullPath($proxyExe) })) {
+        Stop-Process -InputObject $process -Force
+        $null = $process.WaitForExit(5000)
+    }
+    foreach ($item in $proxyDirectory, $record, (Join-Path $root 'runtime/guest-version'), $downloads) {
+        if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item -Recurse -Force }
+    }
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Claude-WSL.lnk'
+    if ((Test-Path -LiteralPath $shortcut) -and (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath -eq (Join-Path $root 'Claude-WSL.cmd')) { Remove-Item -LiteralPath $shortcut }
+    if (Get-NetFirewallRule -Name $firewallRule -ErrorAction SilentlyContinue) {
+        Write-Phase '删除防火墙规则'
+        Write-Host '请在弹出的窗口中允许管理员权限。'
+        if (!(Invoke-Elevated "Remove-NetFirewallRule -Name '$firewallRule' -ErrorAction Stop")) { throw '其他内容都已删除，只剩防火墙规则，因为没有获得管理员权限。请再点一次“卸载”。' }
+    }
+    if ($archive) { Write-Host "个人文件的备份：$archive" }
+}
 function Test-GateOpen {
     $status = & $wsl -d $name -u root --exec /usr/local/sbin/claude-egress-guard status
     [bool]($LASTEXITCODE -eq 0 -and ($status | ConvertFrom-Json).open)
@@ -305,7 +390,7 @@ function Install-Distribution {
         $options = @('--ip', $ExpectedIp, '--with', $Components)
         # A proxy that the user named is the only way. One that setup found may be left out.
         if ($Proxy) { $options += @('--proxy', $Proxy) } elseif ($downloadProxy) { $options += @('--try-proxy', $downloadProxy) }
-        Invoke-Guest (@('/bin/bash', "$stage/work/linux/bootstrap.sh") + $options) '安装未完成。如果提示网络不可达，先运行 wsl --shutdown（会关闭所有 WSL 发行版）。然后重新运行 setup 即可继续。'
+        Invoke-Guest (@('/bin/bash', "$stage/work/linux/bootstrap.sh") + $options) '安装未完成。请重新打开 Claude-WSL，点“继续安装”。如果提示网络不可达，请先重启电脑。'
     } finally { Stop-DownloadProxy }
 }
 function Update-Distribution {
@@ -329,6 +414,8 @@ function Update-Distribution {
 
 try {
     if ($ProxyOnly) { $null = New-Item -ItemType Directory -Force -Path $downloads; Install-Proxy; exit 0 }
+    if ($Adopt) { Copy-OldSettings; exit 0 }
+    if ($Uninstall) { Uninstall-Everything; exit 0 }
     $checks = @(Get-Checks)
     if ($Json) { ConvertTo-Json -InputObject $checks -Compress; exit 0 }
     Write-Checks $checks
@@ -365,13 +452,13 @@ try {
     Install-Proxy
     Install-FirewallRule
     if (!(Connect-Workspace)) {
-        Write-Host "`n已安装，但还没有可用的代理。运行 .\Claude-WSL panel 填写代理，再运行 .\Claude-WSL install-apps。" -ForegroundColor Yellow
+        Write-Host "`n已安装，但还没有可用的代理。请在界面填写代理，点“保存并应用”，成功后点“重新安装应用”。" -ForegroundColor Yellow
         exit 0
     }
     Write-Phase '安装应用'
     & (Join-Path $PSScriptRoot 'Start-Claude-WSL.ps1') -Mode InstallApps
-    if ($LASTEXITCODE -ne 0) { throw '应用没有装完。稍后运行 .\Claude-WSL install-apps 继续。' }
-    Write-Host "`n全部完成。运行 .\Claude-WSL code 启动 Claude Code。" -ForegroundColor Green
+    if ($LASTEXITCODE -ne 0) { throw '有应用没有装完，其他部分已经装好。请稍后在界面点“重新安装应用”。' }
+    Write-Host "`n全部完成。可以启动 Claude Code 了。" -ForegroundColor Green
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red
     exit 1
