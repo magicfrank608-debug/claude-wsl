@@ -79,10 +79,11 @@ if ($Case -in 'update', 'replace') {
     & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/projects/keep.txt
     if ($Case -eq 'replace') {
         Step 'replace the old version'
-        Invoke-Script 'Setup.ps1' @('-Reinstall', '-Yes', '-Components', 'core', '-Image', $Image)
+        Invoke-Script 'Setup.ps1' @('-Reinstall', '-Yes', '-Components', 'core', '-Image', $Image, '-Mihomo', $Mihomo)
     } else {
         Step 'update the old version'
-        Invoke-Script 'Setup.ps1' @('-Yes')
+        # The new case downloads mihomo itself. GitHub limits how often a shared address may ask.
+        Invoke-Script 'Setup.ps1' @('-Yes', '-Mihomo', $Mihomo)
     }
     & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/test -s /home/claude/projects/keep.txt
     Confirm-That ($LASTEXITCODE -eq 0) 'projects are kept'
