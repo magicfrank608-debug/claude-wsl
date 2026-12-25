@@ -5,9 +5,10 @@ param(
     [Parameter(Mandatory)][string]$Mihomo,
     # new: a first installation through the panel, then every function. Enough for most changes.
     # update, replace: the same functions after updating or replacing the first public version.
-    # components, maintain: only adding components, or updating all packages and reinstalling.
+    # components, maintain: only adding components, or updating all packages.
+    # reinstall: only the effect on another distribution, then a reinstallation.
     # resume: the first installation fails half-way and the panel continues it.
-    [ValidateSet('new', 'update', 'replace', 'components', 'maintain', 'resume')][string]$Case = 'new',
+    [ValidateSet('new', 'update', 'replace', 'components', 'maintain', 'reinstall', 'resume')][string]$Case = 'new',
     [string]$OldSource,         # Checkout of the first public version, for update and replace
     [string]$OldImage           # Snapshot of its installation. Created when missing
 )
@@ -85,9 +86,11 @@ if ($Case -in 'update', 'replace') {
     }
     & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/test -s /home/claude/projects/keep.txt
     Confirm-That ($LASTEXITCODE -eq 0) 'projects are kept'
-} elseif ($Case -in 'components', 'maintain') {
+} elseif ($Case -in 'components', 'maintain', 'reinstall') {
     Step 'install the core'
     Invoke-Script 'Setup.ps1' @('-Yes', '-Components', 'core', '-ExpectedIp', $public, '-Image', $Image, '-Mihomo', $Mihomo)
+    # This machine is thrown away, so packages need not reach the disk one by one.
+    & wsl.exe -d Claude-WSL -u root --exec /bin/sh -c 'echo force-unsafe-io >/etc/dpkg/dpkg.cfg.d/test'
 } elseif ($Case -eq 'resume') {
     # apt reaches nothing through this proxy, so Ubuntu is there but the Linux account is not.
     foreach ($again in @(), @('-Reinstall')) {
@@ -226,7 +229,7 @@ try {
         Invoke-Launcher 'Run' @('/usr/local/bin/claude-verify-network')
     }
 
-    if ($Case -eq 'new') {
+    if ($Case -eq 'reinstall') {
         Step 'another distribution shares the network'
         & wsl.exe --import Claude-Other (Join-Path $scratch 'other') $Image --version 2
         Write-Host "other distribution online while Claude-WSL runs: $(Test-OtherDistribution)"
@@ -235,12 +238,10 @@ try {
     Step 'stop'
     Invoke-Launcher 'Stop'
     Confirm-That (!(Get-NetTCPConnection -State Listen -LocalPort 17897 -ErrorAction SilentlyContinue)) 'the dedicated proxy stopped'
-    if ($Case -eq 'new') {
+    if ($Case -eq 'reinstall') {
         Confirm-That (Test-OtherDistribution) 'the other distribution is online again after stop'
         & wsl.exe --unregister Claude-Other
-    }
 
-    if ($Case -eq 'maintain') {
         Step 'one-command reinstallation'
         & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/projects/keep.txt
         & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/.claude/keep.txt

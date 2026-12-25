@@ -2,7 +2,7 @@
 Prints lines for GITHUB_OUTPUT. The quick tests of the linux job always run."""
 import json, re, sys
 
-ALL = ["new", "update", "replace", "components", "maintain", "resume"]
+ALL = ["new", "update", "replace", "components", "maintain", "reinstall", "resume"]
 # Text and the page of the panel, which the linux job covers.
 LIGHT = r"\.md$|LICENSE$|^\.gitignore$|^panel/index\.html$"
 TESTS = r"^\.github/|^work/tests/select-tests\.py$"
@@ -11,7 +11,8 @@ RESUME = r"^outputs/Setup\.ps1$|^work/linux/bootstrap\.sh$|^work/rebuild/guest/|
 # These cases cover code that a new core installation does not reach.
 CASES = {
     "components": r"^work/rebuild/guest/(components\.json|deploy\.py)$|^work/linux/(bootstrap\.sh|install-.*|update-desktop)$|^outputs/Setup\.ps1$",
-    "maintain": r"^work/linux/(update-apps|install-tools\.sh)$|^outputs/(Setup|Start-WSL-Maintenance)\.ps1$",
+    "maintain": r"^work/linux/(update-apps|install-tools\.sh)$|^outputs/Start-WSL-Maintenance\.ps1$",
+    "reinstall": r"^outputs/Setup\.ps1$|^work/linux/(claude-egress-guard|network\.nft)$",
     "resume": r"^outputs/Setup\.ps1$|^work/linux/bootstrap\.sh$",
     "update": r"^outputs/Setup\.ps1$|^work/rebuild/guest/deploy\.py$",
 }

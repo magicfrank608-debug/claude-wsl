@@ -56,9 +56,13 @@ jobs:
     needs: select
     if: needs.select.outputs.guest == 'true'
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [guard, tools]
     steps:
       - uses: actions/checkout@v5
-      - run: docker run --rm --privileged -v "$PWD:/src:ro" ubuntu:24.04 bash /src/work/tests/guest-e2e.sh
+      - run: docker run --rm --privileged -v "$PWD:/src:ro" ubuntu:24.04 bash /src/work/tests/guest-e2e.sh ${{ matrix.part }}
   resume:
     needs: select
     if: needs.select.outputs.resume == 'true'
