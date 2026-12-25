@@ -1,12 +1,15 @@
 # Full test on a DISPOSABLE Windows machine with WSL 2: setup, panel, guard, imports and applications.
+# With -Snapshot it starts from a saved installation and only updates it, which takes a few minutes.
 # A second mihomo on this machine plays the fixed exit, so the expected address is its own public one.
 param(
-    [Parameter(Mandatory)][string]$Image,
+    [string]$Image,
     [Parameter(Mandatory)][string]$Mihomo,
     [string]$Components = 'core',
     [string]$Add,
     [string]$OldSource,         # Install this older checkout first
-    [switch]$Reinstall          # Then replace it instead of updating it
+    [string]$OldSnapshot,       # Saved installation of that checkout. Written when it does not exist
+    [switch]$Reinstall,         # Then replace it instead of updating it
+    [string]$Snapshot           # Saved installation of a recent version. Written when it does not exist
 )
 $ErrorActionPreference = 'Stop'
 $env:WSL_UTF8 = '1'
@@ -36,21 +39,44 @@ $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-
 $local = (Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $route.InterfaceIndex | Select-Object -First 1).IPAddress
 Write-Host "PowerShell $($PSVersionTable.PSVersion)"
 
+$installation = Join-Path $env:LOCALAPPDATA 'Claude-WSL-Distro'
+function Save-Installation($Target) {
+    & wsl.exe --terminate Claude-WSL
+    $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Target)
+    & wsl.exe --export Claude-WSL $Target
+    if ($LASTEXITCODE -ne 0) { throw 'The installation could not be saved.' }
+    Write-Host "saved $([int]((Get-Item -LiteralPath $Target).Length / 1MB)) MB"
+}
+function Restore-Installation($Source) {
+    & wsl.exe --import Claude-WSL $installation $Source --version 2
+    if ($LASTEXITCODE -ne 0) { throw 'The saved installation could not be imported.' }
+}
+$restored = $Snapshot -and (Test-Path -LiteralPath $Snapshot)
+
 Step 'first start without Node.js'
 & $powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'outputs/Assist.ps1') node
 Confirm-That ((& (Join-Path $root 'runtime/node/node.exe') --version) -like 'v22.*') 'a private Node.js is ready'
 
 Step 'check'
 Invoke-Script 'Setup.ps1' @('-CheckOnly')
+if ($restored) {
+    Step 'update a saved installation'
+    Restore-Installation $Snapshot
+    Invoke-Script 'Setup.ps1' @('-Yes', '-Mihomo', $Mihomo)
+}
 if ($OldSource) {
-    $OldSource = (Resolve-Path -LiteralPath $OldSource).ProviderPath
-    & wsl.exe --import Claude-WSL (Join-Path $env:LOCALAPPDATA 'Claude-WSL-Distro') $Image --version 2
-    [IO.File]::WriteAllText((Join-Path $OldSource 'ip.txt'), $public)
-    Push-Location $OldSource
-    & wsl.exe -d Claude-WSL -u root --exec /bin/bash work/linux/bootstrap.sh ip.txt
-    if ($LASTEXITCODE -ne 0) { throw 'The old version could not be installed.' }
-    Pop-Location
-    & wsl.exe --terminate Claude-WSL
+    if ($OldSnapshot -and (Test-Path -LiteralPath $OldSnapshot)) { Restore-Installation $OldSnapshot }
+    else {
+        $OldSource = (Resolve-Path -LiteralPath $OldSource).ProviderPath
+        & wsl.exe --import Claude-WSL $installation $Image --version 2
+        [IO.File]::WriteAllText((Join-Path $OldSource 'ip.txt'), $public)
+        Push-Location $OldSource
+        & wsl.exe -d Claude-WSL -u root --exec /bin/bash work/linux/bootstrap.sh ip.txt
+        if ($LASTEXITCODE -ne 0) { throw 'The old version could not be installed.' }
+        Pop-Location
+        & wsl.exe --terminate Claude-WSL
+        if ($OldSnapshot) { Save-Installation $OldSnapshot }
+    }
     & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/projects/keep.txt
     if ($Reinstall) {
         Step 'replace the old version'
@@ -82,7 +108,7 @@ try {
 
     Step 'apply the configuration through the panel'
     # A new installation also goes through the panel, which downloads Ubuntu and mihomo.
-    & node.exe (Join-Path $PSScriptRoot 'panel-live.cjs') $local $public $(if (!$OldSource) { 'install' })
+    & node.exe (Join-Path $PSScriptRoot 'panel-live.cjs') $local $public $(if (!$OldSource -and !$restored) { 'install' })
     if ($LASTEXITCODE -ne 0) { throw 'Panel test failed.' }
 
     Step 'isolation'
@@ -156,6 +182,13 @@ try {
     Confirm-That ($status -match [regex]::Escape($public)) "status: $status"
     $version = (& cmd.exe /d /c "`"$(Join-Path $root 'Claude-WSL.cmd')`" code `"demo app`" --version") -join ''
     Confirm-That ($version -match 'Claude Code') "code PROJECT --version: $version"
+
+    if ($Snapshot -and !$restored) {
+        Step 'save this installation for the next run'
+        Save-Installation $Snapshot
+        # The saved system has a new address when it starts again.
+        Invoke-Launcher 'Init'
+    }
 
     if ($Add) {
         Step 'update everything'

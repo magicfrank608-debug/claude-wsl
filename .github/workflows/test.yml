@@ -1,7 +1,17 @@
 name: test
-on: [push, pull_request]
+# Every push gets the quick tests, about four minutes. The full installation tests run before a
+# release: on main, on branches named release/..., on pull requests and by hand.
+on:
+  push:
+    paths-ignore: ['**.md', 'LICENSE']
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  # A newer push replaces the run of the previous one. main always finishes.
+  group: ${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   linux:
     runs-on: ubuntu-24.04
@@ -17,7 +27,15 @@ jobs:
           gunzip -c "$RUNNER_TEMP"/mihomo-linux-*.gz > "$RUNNER_TEMP/mihomo" && chmod +x "$RUNNER_TEMP/mihomo"
           node work/tests/test-mihomo.cjs "$RUNNER_TEMP/mihomo"
       - run: python3 -B work/rebuild/guest/deploy.py check-sources
-      - run: docker run --rm --privileged -v "$PWD:/src:ro" ubuntu:24.04 bash /src/work/tests/guest-e2e.sh
+  guest:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [guard, tools]
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker run --rm --privileged -v "$PWD:/src:ro" ubuntu:24.04 bash /src/work/tests/guest-e2e.sh ${{ matrix.part }}
   windows:
     runs-on: windows-2025
     steps:
@@ -41,16 +59,35 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # From nothing, or from an installation of the first public version.
-        case: [new, update, replace]
+        # quick updates a saved installation. The others start from nothing, or from an
+        # installation of the first public version.
+        case: ${{ fromJSON((github.event_name != 'push' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) && '["quick","new","update","replace"]' || '["quick"]') }}
+    env:
+      OLD: 74529c97344c90125c3c8c53e6b2e7aa6d5a2ad2
     steps:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
-        if: matrix.case != 'new'
+        if: matrix.case == 'update' || matrix.case == 'replace'
         with:
           repository: ya-hu666/claude-wsl
-          ref: 74529c97344c90125c3c8c53e6b2e7aa6d5a2ad2
+          ref: ${{ env.OLD }}
           path: old
+      # Files that decide which packages and applications are installed. When one changes,
+      # quick installs from nothing once and saves the result.
+      - name: Saved installation
+        id: saved
+        if: matrix.case == 'quick'
+        uses: actions/cache/restore@v4
+        with:
+          path: saved
+          key: wsl-quick-${{ hashFiles('work/rebuild/guest/components.json', 'work/linux/bootstrap.sh', 'work/linux/install-*') }}
+      - name: Saved installation of the first public version
+        id: old
+        if: matrix.case == 'update' || matrix.case == 'replace'
+        uses: actions/cache/restore@v4
+        with:
+          path: saved
+          key: wsl-old-${{ env.OLD }}
       - name: Download Ubuntu and mihomo
         shell: pwsh
         env:
@@ -65,7 +102,19 @@ jobs:
           Move-Item "$env:RUNNER_TEMP\mihomo\*.exe" "$env:RUNNER_TEMP\mihomo.exe"
       - name: Set up, connect, import, install and run in Windows PowerShell 5.1
         shell: cmd
-        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Windows.ps1 -Image "%RUNNER_TEMP%\ubuntu.wsl" -Mihomo "%RUNNER_TEMP%\mihomo.exe" ${{ fromJSON('{"new":"-Add desktop,ssh,devtools","update":"-OldSource old","replace":"-OldSource old -Reinstall"}')[matrix.case] }}
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Windows.ps1 -Image "%RUNNER_TEMP%\ubuntu.wsl" -Mihomo "%RUNNER_TEMP%\mihomo.exe" ${{ fromJSON('{"quick":"-Snapshot saved\\claude.tar","new":"-Add desktop,ssh,devtools","update":"-OldSource old -OldSnapshot saved\\old.tar","replace":"-OldSource old -OldSnapshot saved\\old.tar -Reinstall"}')[matrix.case] }}
+      - name: Save the installation
+        if: matrix.case == 'quick' && steps.saved.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: saved
+          key: ${{ steps.saved.outputs.cache-primary-key }}
+      - name: Save the installation of the first public version
+        if: matrix.case == 'update' && steps.old.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: saved
+          key: ${{ steps.old.outputs.cache-primary-key }}
       - name: Diagnostics
         if: failure()
         shell: pwsh

@@ -1,6 +1,7 @@
 #!/bin/bash
 # End-to-end test of the Linux side in a DISPOSABLE Ubuntu 24.04, as root:
-#   docker run --rm --privileged -v "$PWD:/src:ro" ubuntu:24.04 bash /src/work/tests/guest-e2e.sh
+#   docker run --rm --privileged -v "$PWD:/src:ro" ubuntu:24.04 bash /src/work/tests/guest-e2e.sh [guard|tools]
+# Without an argument it runs both parts.
 # It installs packages, users and a test certificate, and simulates the Windows proxy.
 set -euo pipefail
 src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -8,7 +9,10 @@ guard=/usr/local/sbin/claude-egress-guard
 gateway=172.31.9.1
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-if [[ "${1:-}" != inside ]]; then
+part=${1:-all}
+[[ "$part" =~ ^(all|guard|tools|inside)$ ]] || { echo 'Use guard, tools or no argument.' >&2; exit 2; }
+
+if [[ "$part" != inside ]]; then
     [[ "$EUID" == 0 && ! -e "$guard" ]] || { echo 'Use a fresh disposable Ubuntu 24.04 as root.' >&2; exit 1; }
     work=$(mktemp -d); chmod 0755 "$work"
     # Containers mount this file; a distribution owns it.
@@ -23,13 +27,15 @@ if [[ "${1:-}" != inside ]]; then
     [[ -x "$guard" && ! -e /usr/local/bin/claude-browser && ! -e /etc/claude-remote-desktop ]]
     ! dpkg -s xrdp >/dev/null 2>&1
 
-    echo '== add components, keep user edits'
-    echo '# mine' >>/home/claude/.bashrc
-    cat "$work/resolv.conf" >/etc/resolv.conf  # Outside the workspace only for this test.
-    bash "$src/work/linux/bootstrap.sh" --packages-only --proxy DIRECT --with desktop,ssh,devtools >"$work/apt.log" 2>&1 || { tail -40 "$work/apt.log"; exit 1; }
-    python3 "$src/work/rebuild/guest/deploy.py" install --with desktop,ssh,devtools 2>/dev/null
-    grep -q '^# mine' /home/claude/.bashrc
-    python3 "$src/work/rebuild/guest/deploy.py" verify
+    if [[ "$part" != guard ]]; then
+        echo '== add components, keep user edits'
+        echo '# mine' >>/home/claude/.bashrc
+        cat "$work/resolv.conf" >/etc/resolv.conf  # Outside the workspace only for this test.
+        bash "$src/work/linux/bootstrap.sh" --packages-only --proxy DIRECT --with desktop,ssh,devtools >"$work/apt.log" 2>&1 || { tail -40 "$work/apt.log"; exit 1; }
+        python3 "$src/work/rebuild/guest/deploy.py" install --with desktop,ssh,devtools 2>/dev/null
+        grep -q '^# mine' /home/claude/.bashrc
+        python3 "$src/work/rebuild/guest/deploy.py" verify
+    fi
 
     openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=test-ca -keyout "$work/ca.key" -out "$work/ca.crt" 2>/dev/null
     openssl req -newkey rsa:2048 -nodes -subj /CN=test -keyout "$work/tls.key" -out "$work/tls.csr" 2>/dev/null
@@ -51,11 +57,11 @@ if [[ "${1:-}" != inside ]]; then
     python3 "$src/work/tests/fake-proxy.py" "$gateway" "$work" &
     trap 'kill %1; ip netns delete e2e' EXIT
     sleep 1
-    ip netns exec e2e bash "$0" inside "$work"
+    ip netns exec e2e bash "$0" inside "$work" "$part"
     exit
 fi
 
-work=$2
+work=$2 part=$3
 reply() { echo "$1" >"$work/reply"; }
 expect() { # LABEL OPEN REASON LEASE
     local actual
@@ -64,6 +70,7 @@ expect() { # LABEL OPEN REASON LEASE
 }
 workspace() { claude-workspace "$1" "$gateway" "${@:2}"; }
 
+if [[ "$part" == tools ]]; then workspace init >/dev/null; else
 echo '== guard'
 $guard boot
 expect 'closed after boot' False boot_or_policy_change False
@@ -128,6 +135,8 @@ workspace init >/dev/null
 sleep 11
 expect 'monitor follows the new address' True verified True
 if $guard set-exit 10.0.0.1 2>/dev/null; then echo 'FAIL a private address was accepted'; exit 1; fi
+fi
+if [[ "$part" == guard ]]; then echo 'All guard tests passed.'; exit; fi
 
 echo '== projects and tools'
 if workspace run /usr/local/bin/claude-code 2>"$work/error"; then echo 'FAIL Claude Code is not installed yet'; exit 1; fi
