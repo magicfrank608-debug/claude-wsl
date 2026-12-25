@@ -109,6 +109,26 @@ try {
     Step 'stop'
     Invoke-Launcher 'Stop'
     Confirm-That (!(Get-NetTCPConnection -State Listen -LocalPort 17897 -ErrorAction SilentlyContinue)) 'the dedicated proxy stopped'
+
+    if ($Add) {
+        # The steps of the README section about reinstalling.
+        Step 'back up projects, remove, reinstall and restore'
+        $archive = Join-Path $scratch 'claude-projects.tar.gz'
+        & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/projects/keep.txt
+        cmd.exe /c "wsl -d Claude-WSL -u claude --exec tar -czf - -C /home/claude projects > `"$archive`""
+        if ($LASTEXITCODE -ne 0) { throw 'Backup failed.' }
+        & wsl.exe --unregister Claude-WSL
+        Set-NetFirewallRule -Name Claude-WSL-Proxy -Program 'C:\old\mihomo.exe'
+        Invoke-Script 'Setup.ps1' @('-Image', $Image, '-ExpectedIp', $public, '-Components', 'core')
+        $program = (Get-NetFirewallRule -Name Claude-WSL-Proxy | Get-NetFirewallApplicationFilter).Program
+        Confirm-That ($program -eq (Join-Path $root 'runtime\proxy\mihomo.exe')) 'the firewall rule follows the project'
+        Invoke-Launcher 'Init'
+        Write-Host 'ok   the saved proxy configuration still works'
+        Invoke-Script 'Import-to-WSL.ps1' @('-Path', $archive)
+        Invoke-Launcher 'Run' @('/bin/bash', '-c', 'tar -xzf ~/Downloads/Imports/*/claude-projects.tar.gz -C ~ && test -s ~/projects/keep.txt')
+        Write-Host 'ok   projects are restored'
+        Invoke-Launcher 'Stop'
+    }
     Write-Host "`nAll Windows tests passed."
 } finally {
     if (!$exit.HasExited) { Stop-Process -Id $exit.Id -Force }

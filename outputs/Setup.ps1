@@ -50,7 +50,7 @@ function Get-Checks {
     $nodeVersion = if ($node) { (& $node.Source --version) -replace '^v', '' }
     New-Check 'Node.js' ($nodeVersion -and [version]$nodeVersion -ge [version]'18.16') $(if ($nodeVersion) { "$nodeVersion（需要 18.16 以上）" } else { '安装 Node.js 18.16 以上版本并加入 PATH' })
     New-Check 'mihomo' (Test-Path -LiteralPath $proxyExe) 'runtime/proxy/mihomo.exe' -Later
-    New-Check '防火墙规则' (Get-NetFirewallRule -Name $firewallRule -ErrorAction SilentlyContinue) '允许 WSL 访问专用代理' -Later
+    New-Check '防火墙规则' (Test-FirewallRule) '允许 WSL 访问专用代理' -Later
     New-Check '发行版' ((Get-Distributions) -contains $name) $name -Later
     New-Check '代理配置' (Test-Path -LiteralPath (Join-Path $proxyDirectory 'exit.json')) '用 Claude-WSL.cmd panel 填写' -Later
 }
@@ -104,15 +104,21 @@ function Install-Proxy {
     Copy-Item -LiteralPath $Mihomo -Destination $proxyExe
     Write-Host "已安装 $version"
 }
+# The rule names the program, so it must be replaced when the project moves.
+function Test-FirewallRule {
+    $rule = Get-NetFirewallRule -Name $firewallRule -ErrorAction SilentlyContinue
+    [bool]($rule -and ($rule | Get-NetFirewallApplicationFilter).Program -eq [IO.Path]::GetFullPath($proxyExe))
+}
 # WSL reaches the proxy through Windows Firewall. mihomo listens only on the WSL gateway address.
 function Install-FirewallRule {
-    if (Get-NetFirewallRule -Name $firewallRule -ErrorAction SilentlyContinue) { return }
+    if (Test-FirewallRule) { return }
     $program = (Get-Item -LiteralPath $proxyExe).FullName.Replace("'", "''")
     # Dismissing the Windows prompt leaves a block rule, which wins over an allow rule.
     $command = @"
 `$ErrorActionPreference = 'Stop'
 Get-NetFirewallApplicationFilter -Program '$program' -ErrorAction SilentlyContinue | Get-NetFirewallRule |
     Where-Object { `$_.Action -eq 'Block' -and `$_.Direction -eq 'Inbound' } | Remove-NetFirewallRule
+Remove-NetFirewallRule -Name '$firewallRule' -ErrorAction SilentlyContinue
 `$null = New-NetFirewallRule -Name '$firewallRule' -DisplayName 'Claude-WSL proxy (WSL only)' -Direction Inbound -Action Allow ``
     -Program '$program' -Protocol TCP -LocalPort 17897 -RemoteAddress LocalSubnet -Profile Any
 "@
@@ -133,7 +139,8 @@ function Install-Distribution {
             Write-Host '请选择 Ubuntu 24.04 的 WSL 镜像（从 releases.ubuntu.com/noble 下载 .wsl 文件）。'
             $script:Image = Select-File '选择 Ubuntu 24.04 WSL 镜像' 'WSL 镜像 (*.wsl;*.tar.gz;*.tar.xz)|*.wsl;*.gz;*.xz'
         }
-        if (Test-Path -LiteralPath $InstallDirectory) { throw "安装目录已存在：$InstallDirectory" }
+        # Removing a distribution can leave its empty directory behind.
+        if (Get-ChildItem -LiteralPath $InstallDirectory -Force -ErrorAction SilentlyContinue | Select-Object -First 1) { throw "安装目录不是空的：$InstallDirectory" }
         & $wsl --import $name $InstallDirectory $Image --version 2
         if ($LASTEXITCODE -ne 0) { throw '导入 Ubuntu 失败。' }
     }

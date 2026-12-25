@@ -32,6 +32,29 @@ Claude Code / 浏览器 → 只有回环的网络空间 → 出口守卫 → mih
 
 项目文件、登录状态和主目录里改过的配置都会保留。被替换的系统文件会先存到发行版内的 `/var/backups/claude-wsl`。
 
+## 删除旧版重新安装
+
+`wsl --unregister` 会永久删除发行版里的全部文件，包括项目和登录状态。先备份项目：
+
+```bat
+cmd /c "wsl -d Claude-WSL -u claude --exec tar -czf - -C /home/claude projects > claude-projects.tar.gz"
+```
+
+确认文件大小正常后，在项目目录运行：
+
+```bat
+Claude-WSL.cmd stop
+wsl --unregister Claude-WSL
+```
+
+更新代码后按“安装”一节重新运行 `Claude-WSL.cmd setup`。`runtime/proxy/` 不受影响，留在原目录就不用重填代理。换新目录时，把整个 `runtime/proxy/` 复制过去。
+
+恢复项目：用 `Claude-WSL.cmd import-files` 导入备份，然后在 `Claude-WSL.cmd shell` 里运行：
+
+```sh
+tar -xzf ~/Downloads/Imports/*/claude-projects.tar.gz -C ~
+```
+
 ## 组件
 
 `setup` 默认安装 `gui`。以后重新运行 `setup` 可以更新或添加组件，你在主目录里改过的配置会保留。
