@@ -60,7 +60,7 @@ jobs:
         shell: pwsh
         run: |
           wsl --list --verbose
-          Get-Content "$env:TEMP\claude-wsl-test\exit.log" -ErrorAction SilentlyContinue | Select-Object -Last 15
+          Get-Content "$env:TEMP\claude-wsl-test\exit.log", "$env:TEMP\claude-wsl-test\node.log" -ErrorAction SilentlyContinue | Select-Object -Last 15
           Get-NetFirewallRule -Name Claude-WSL-Proxy | Format-List Enabled, Action, Profile, PolicyStoreSource
           Get-NetTCPConnection -State Listen -LocalPort 17897, 11080 | Format-Table
           wsl -d Claude-WSL -u root --exec ip -j route

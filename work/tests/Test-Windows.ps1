@@ -64,17 +64,21 @@ if ($OldSource) {
 }
 
 Step 'local exit'
-$exitConfig = Join-Path $scratch 'exit.yaml'
-[IO.File]::WriteAllText($exitConfig, (@{
-    'socks-port'=11080; 'allow-lan'=$true; 'bind-address'=$local; mode='direct'; ipv6=$false; authentication=@('tester:test-password')
-    listeners=@(@{name='node'; type='shadowsocks'; port=19001; listen=$local; cipher='aes-128-gcm'; password='node-password'})
-} | ConvertTo-Json -Depth 5))
 $exitExe = Join-Path $scratch 'exit-proxy.exe'
 Copy-Item -LiteralPath $Mihomo -Destination $exitExe -Force
-$exit = Start-Process -FilePath $exitExe -ArgumentList @('-d', ('"' + $scratch + '"'), '-f', ('"' + $exitConfig + '"')) -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $scratch 'exit.log')
+# Two processes, as in reality: a subscription node and the fixed exit behind it.
+function Start-TestProxy($Name, $Settings) {
+    $folder = Join-Path $scratch $Name
+    $null = New-Item -ItemType Directory -Force -Path $folder
+    $file = Join-Path $folder 'config.yaml'
+    [IO.File]::WriteAllText($file, (($Settings + @{'allow-lan'=$true; mode='direct'; ipv6=$false}) | ConvertTo-Json -Depth 5))
+    Start-Process -FilePath $exitExe -ArgumentList @('-d', ('"' + $folder + '"'), '-f', ('"' + $file + '"')) -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $scratch "$Name.log")
+}
+$exit = Start-TestProxy 'exit' @{'socks-port'=11080; 'bind-address'=$local; authentication=@('tester:test-password')}
+$node = Start-TestProxy 'node' @{listeners=@(@{name='node'; type='shadowsocks'; port=19001; listen=$local; cipher='aes-128-gcm'; password='node-password'})}
 try {
     Start-Sleep -Seconds 4
-    Confirm-That (!$exit.HasExited) 'the local exit runs'
+    Confirm-That (!$exit.HasExited -and !$node.HasExited) 'the local node and exit run'
 
     Step 'apply the configuration through the panel'
     # A new installation also goes through the panel, which downloads Ubuntu and mihomo.
@@ -151,5 +155,5 @@ try {
     }
     Write-Host "`nAll Windows tests passed."
 } finally {
-    if (!$exit.HasExited) { Stop-Process -Id $exit.Id -Force }
+    $exit, $node | Where-Object { !$_.HasExited } | Stop-Process -Force
 }
