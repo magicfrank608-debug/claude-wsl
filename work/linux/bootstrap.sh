@@ -32,14 +32,25 @@ deploy=$here/../rebuild/guest/deploy.py
 install -m 0755 "$here/policy-rc.d" /usr/sbin/policy-rc.d
 export DEBIAN_FRONTEND=noninteractive
 apt_options=(-o Acquire::Languages=none -o Acquire::Retries=3 -o APT::Update::Error-Mode=any)
-if [[ -n "$proxy_url" ]]; then
-    apt_options+=(-o "Acquire::http::Proxy=$proxy_url" -o "Acquire::https::Proxy=$proxy_url")
+# Windows Firewall can drop connections silently, and apt would wait for each of them.
+if [[ "$proxy_url" =~ ^http://([0-9.]+):([0-9]+)$ ]] &&
+    ! timeout 5 bash -c 'exec 3<>"/dev/tcp/$0/$1"' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" 2>/dev/null; then
+    printf 'The proxy cannot be reached from here. Connecting directly.\n'
+    proxy_url=''
 fi
-apt-get "${apt_options[@]}" update
-command -v python3 >/dev/null || apt-get "${apt_options[@]}" install -y --no-install-recommends python3
+run_apt() {
+    if [[ -n "$proxy_url" ]]; then
+        apt-get "${apt_options[@]}" -o "Acquire::http::Proxy=$proxy_url" -o "Acquire::https::Proxy=$proxy_url" "$@" && return
+        printf 'This did not work through the proxy. Trying again directly.\n'
+        proxy_url=''
+    fi
+    apt-get "${apt_options[@]}" "$@"
+}
+run_apt update
+command -v python3 >/dev/null || run_apt install -y --no-install-recommends python3
 package_list=$(python3 "$deploy" packages ${components:+--with "$components"})
 mapfile -t packages <<<"$package_list"
-apt-get "${apt_options[@]}" install -y --no-install-recommends "${packages[@]}"
+run_apt install -y --no-install-recommends "${packages[@]}"
 [[ "$packages_only" == false ]] || exit 0
 
 pin=$(mktemp)

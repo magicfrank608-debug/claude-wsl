@@ -28,6 +28,9 @@ jobs:
       - name: Every script parses in Windows PowerShell 5.1
         shell: cmd
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Syntax.ps1
+      - name: Downloads through the system proxy
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Download.ps1 -ChangeSystemProxy
       - name: Update of the program itself
         shell: cmd
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Update.ps1 ${{ github.repository }} ${{ github.event.pull_request.head.sha || github.sha }}
