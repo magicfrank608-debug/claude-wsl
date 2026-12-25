@@ -6,6 +6,7 @@
 
 - 根目录仅保留 `Claude-WSL.cmd`，通过子命令调用 `outputs/` 中的 PowerShell 脚本
 - `outputs/` 包含 Claude、Cursor、Codex、文件导入和桌面维护脚本
+- `panel/` 包含本机控制面板，用于配置代理、固定出口 IP 和断网开关
 - `work/linux/` 包含 WSL 内的安装、桌面集成、网络和验证脚本
 - `work/rebuild/` 包含离线重建和发布检查工具
 - `runtime/prepare-proxy.cjs` 提供代理准备逻辑的可复用模板
@@ -20,6 +21,17 @@
 4. 修改启动器后运行 `powershell.exe -NoProfile -File .\work\tests\Test-ProxyRestart.ps1`。
 
 首次使用前请阅读 `outputs/使用说明.md` 与 `work/rebuild/README.md`。脚本可能需要管理员权限、WSL 2、Windows Terminal、Node.js 或已安装的桌面应用。
+
+## 控制面板
+
+运行 `Claude-WSL.cmd panel`，浏览器会打开仅本机可访问的面板。需要 Node.js 18.16 或更高版本、`runtime/proxy/mihomo.exe` 和已部署的 `Claude-WSL` 发行版。
+
+- **上游代理**：第一跳，可填多个，按顺序故障切换。
+- **固定 IP 出口**：第二跳 SOCKS5 代理，以及预期的公网出口 IP。
+- **保存并应用**：先断网，再写入配置、锁定出口 IP、重启专用代理，两个检测点都返回预期 IP 后才放行。任何一步失败都保持断网。
+- **立即断网 / 恢复网络**：手动控制出口守卫。手动断网后守卫不会自动恢复；点“恢复网络”或运行其他启动命令会重新核验并放行。
+
+凭据保存在本机 `runtime/proxy/`，不会回传给浏览器。修改后可运行 `node --test work/tests/test-panel.cjs`。离线发布包目前不含面板。
 
 ## 安全与合规
 
