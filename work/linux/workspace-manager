@@ -9,7 +9,7 @@ gateway=${2:?Expected Windows WSL gateway IPv4}
 shift 2
 python3 -c 'import ipaddress,sys; ipaddress.IPv4Address(sys.argv[1])' "$gateway"
 /usr/local/sbin/claude-egress-guard ensure "$gateway" >/dev/null || {
-    /usr/local/sbin/claude-egress-guard explain >&2
+    /usr/local/sbin/claude-egress-guard explain start >&2
     exit 1
 }
 install -d -m 0750 -o root -g claude "$state"

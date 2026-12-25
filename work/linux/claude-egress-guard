@@ -20,6 +20,7 @@ PIN = Path('/etc/claude-workspace/expected-egress-ip')
 # Two sites are asked at a time. The third one steps in when one of them does not answer.
 ENDPOINTS = ('https://api.ipify.org', 'https://ipv4.icanhazip.com', 'https://checkip.amazonaws.com')
 REQUIRED = 2
+LEASE = 12  # Seconds that the kernel keeps the gate open after a verified check.
 SELF = '/usr/local/sbin/claude-egress-guard'
 
 def read_pin():
@@ -140,7 +141,7 @@ def apply_policy(gateway):
         remote_uid = pwd.getpwnam('xrdp').pw_uid
         remote_loopback = f'ip daddr 127.0.0.1 tcp dport 59191 meta skuid != {remote_uid} reject comment "claude_remote_desktop_v1"'
     nft(prefix + f'''table inet claude_egress {{
- set application_lease {{ type ipv4_addr; flags timeout; timeout 12s; }}
+ set application_lease {{ type ipv4_addr; flags timeout; timeout {LEASE}s; }}
  chain input {{ type filter hook input priority -150; policy drop;
   iifname "lo" accept
   ct state established,related accept
@@ -225,25 +226,28 @@ def probe(gateway):
                        '--inh-caps=-all', '--ambient-caps=-all', '/usr/bin/env', '-i',
                        'PATH=/usr/bin:/bin', 'HOME=/nonexistent', '/usr/bin/curl',
                        '--proxy', f'http://{gateway}:17897', '--noproxy', '',
-                       '--fail', '--silent', '--show-error', '--connect-timeout', '2',
+                       '--fail', '--silent', '--show-error', '--write-out', r'\n%{time_connect}',
                        '--max-time', '4', '--max-filesize', '256', url], timeout=5)
-        value = result.stdout.strip() if result.returncode == 0 else None
+        # Curl's own connection limit would include the TLS handshake through the whole chain.
+        answer, _, connected = result.stdout.rpartition('\n')
+        value = answer.strip() if result.returncode == 0 else None
         return {'endpoint': url, 'ip': value, 'ok': value == EXPECTED,
-                'error': None if value == EXPECTED else ('unexpected_ip' if value else 'unreachable'),
+                'error': None if value == EXPECTED else 'unexpected_ip' if value
+                         else 'unreachable' if float(connected or 0) else 'proxy_unreachable',
                 'curl_exit': result.returncode}
     # Sites that answered last time come first, so a site that is down is not waited for again.
     answered = {p.get('endpoint') for p in read_status().get('probes', []) if p.get('ip')}
     order = sorted(ENDPOINTS, key=lambda url: url not in answered) if answered else list(ENDPOINTS)
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(ENDPOINTS)) as pool:
         asked = [pool.submit(one, url) for url in order[:REQUIRED]]
-        # Do not wait for the full timeout: a round must end well before the 12 second lease.
+        # Do not wait for the full timeout: a round must end well before the lease.
         done, late = concurrent.futures.wait(asked, timeout=2)
         if late or not all(item.result()['ok'] for item in done):
             asked.append(pool.submit(one, order[REQUIRED], 2))
         return [item.result() for item in asked]
 
 def wrong_address(results):
-    return any(is_ipv4(p.get('ip')) and p['ip'] != EXPECTED for p in results)
+    return any(is_address(p.get('ip')) and p['ip'] != EXPECTED for p in results)
 
 def verdict(results):
     """Two different sites confirm the address and none of them saw another one."""
@@ -281,9 +285,10 @@ def ensure_policy(gateway):
 
 AUTO_RECOVERY_CHECKS = 3
 
-def is_ipv4(value):
+def is_address(value):
+    # An IPv6 address is another exit too, not a missing answer.
     try:
-        ipaddress.IPv4Address(value or '')
+        ipaddress.ip_address(value or '')
         return True
     except ValueError:
         return False
@@ -295,17 +300,27 @@ def lease_active():
 def supervised(status, gateway):
     """The monitor keeps this open gate verified, so another start must not disturb it.
 
-    That includes its one retry after a missed check, when the lease may already have expired."""
+    That includes its retries after a missed check, when the lease may already have expired."""
     return bool(status.get('open') and status.get('gateway') == gateway
                 and status.get('expected_ip') == EXPECTED
-                and 0 <= time.time() - status.get('checked_at', 0) < 12
+                and 0 <= time.time() - status.get('checked_at', 0) < LEASE
                 and monitor_alive())
 
-def explain(status):
-    """One line for people: the state, its cause and what to do."""
+def monitored_result(gateway):
+    """What the monitor says about an open gate. After a missed check, wait for the next one."""
+    while supervised(status := read_status(), gateway):
+        if status.get('reason') == 'verified':
+            return status
+        time.sleep(0.2)
+    return None
+
+def explain(status, starting=False):
+    """One line for people: the state, its cause and what to do.
+
+    A start that failed is explained by its checks, not by what closed the gate before."""
     probes = status.get('probes', [])
-    others = sorted({p['ip'] for p in probes if is_ipv4(p.get('ip')) and p['ip'] != EXPECTED})
-    silent = [urlsplit(p['endpoint']).hostname for p in probes if not p.get('ip')]
+    others = sorted({p['ip'] for p in probes if is_address(p.get('ip')) and p['ip'] != EXPECTED})
+    silent = [p for p in probes if not is_address(p.get('ip'))]
     if status.get('open'):
         if monitor_alive() and lease_active():
             return f'网络正常，固定 IP：{EXPECTED}'
@@ -313,29 +328,34 @@ def explain(status):
     if EXPECTED == 'unconfigured':
         return '网络已断开：还没有设置固定 IP。请在 Claude-WSL 界面填写。'
     reason = status.get('reason')
-    if reason == 'manual_close':
+    if reason == 'manual_close' and not starting:
         return '网络已断开：之前手动断网了。请在 Claude-WSL 界面点“恢复网络”。'
     if others:
         return (f'网络已断开：网站看到的 IP 是 {"、".join(others)}，预期是 {EXPECTED}。'
                 '请在 Claude-WSL 界面检查代理和固定 IP，再点“保存并应用”。')
+    if silent and all(p.get('error') in ('proxy_unreachable', 'ConnectionRefusedError') for p in silent):
+        return ('网络已断开：连不上 Windows 上的代理程序（端口 17897），它没有运行或被防火墙挡住。'
+                '请在 Claude-WSL 界面点“恢复网络”；仍然不行就点“更新”，它会重新检查防火墙规则。')
     if silent:
-        return (f'网络已断开：检测站点没有响应（{"、".join(silent)}）。代理可能不通。'
-                '恢复后会自动联网；一直不恢复，请在 Claude-WSL 界面检查代理。')
+        sites = '、'.join(urlsplit(p['endpoint']).hostname for p in silent)
+        return (f'网络已断开：检测站点没有响应（{sites}）。代理可能不通。'
+                + ('恢复后会自动联网；一直不恢复，请在 Claude-WSL 界面检查代理。' if status.get('auto_recovery_eligible')
+                   else '请在 Claude-WSL 界面检查代理，再点“恢复网络”。'))
     return '网络已断开：等待核验固定 IP。请在 Claude-WSL 界面点“恢复网络”。'
 
 def recovery_decision(previous, gateway, ok, resume, now, unanswered=False):
     same_policy = previous.get('gateway') == gateway and previous.get('expected_ip') == EXPECTED
     age = now - previous.get('checked_at', 0)
-    recent = 0 <= age < 12
+    recent = 0 <= age < LEASE
     eligible = same_policy and bool(previous.get('open') or previous.get('auto_recovery_eligible'))
     if resume and ok:
         return True, True, 0, 'verified', False
     if ok and same_policy and previous.get('open') and recent:
         return True, True, 0, 'verified', False
     if (unanswered and not resume and same_policy and recent and previous.get('open')
-            and previous.get('reason') != 'check_unanswered'):
-        # No address came back at all. Keep connections for one retry, but do not
-        # renew the kernel lease: it expires by itself if the retry fails or stalls.
+            and 0 <= now - previous.get('verified_at', 0) < LEASE):
+        # No other address was seen. Keep connections and retry, but do not renew the
+        # kernel lease: it still ends the access 12 seconds after the last verified check.
         return True, True, 0, 'check_unanswered', False
     successes = 0
     if eligible and ok:
@@ -365,13 +385,14 @@ def evaluate(resume=False):
     if opened and ok:
         # A timed kernel lease also closes the gate if this monitor dies.
         nft(f'flush set inet claude_egress application_lease\n'
-            f'add element inet claude_egress application_lease {{ {gateway} timeout 12s }}\n')
+            f'add element inet claude_egress application_lease {{ {gateway} timeout {LEASE}s }}\n')
     elif not opened:
         close_gate(reason, recoverable=eligible)
     status = {'open': opened, 'gateway': gateway, 'expected_ip': EXPECTED,
               'probes': results, 'reason': reason,
               'auto_recovery_eligible': eligible, 'recovery_successes': successes,
-              'auto_recovery_checks': AUTO_RECOVERY_CHECKS}
+              'auto_recovery_checks': AUTO_RECOVERY_CHECKS,
+              'verified_at': time.time() if ok else previous.get('verified_at', 0)}
     if recovered:
         status['last_auto_recovery_at'] = time.time()
         print(json.dumps({'event': 'egress_auto_recovered',
@@ -386,6 +407,13 @@ def evaluate(resume=False):
     write_status(status)
     return status
 
+def verify_start():
+    try:
+        return evaluate(resume=True)
+    except Exception:
+        close_gate('preflight_error')
+        raise
+
 action = sys.argv[1] if len(sys.argv) > 1 else 'status'
 if action == 'status':
     status = read_status()
@@ -394,7 +422,7 @@ if action == 'status':
                                  'application_lease']).stdout
     print(json.dumps(status))
 elif action == 'explain':
-    print(explain(read_status()))
+    print(explain(read_status(), sys.argv[2:] == ['start']))
 elif action == 'monitor':
     singleton = (STATE / 'monitor.lock').open('a')
     try:
@@ -425,15 +453,18 @@ elif action in ('boot', 'ensure', 'resume'):
         else:
             ensure_policy(gateway)
         start_monitor()
-        if action != 'boot':
-            try:
-                status = evaluate(resume=True)
-            except Exception:
-                close_gate('preflight_error')
-                raise
-            print(json.dumps(status))
-            if not status['open']:
-                raise SystemExit(1)
+        status = None
+        if action != 'boot' and not supervised(read_status(), gateway):
+            status = verify_start()
+    if action != 'boot':
+        # Without the lock, or the monitor could not finish its check.
+        status = status or monitored_result(gateway)
+        if status is None:
+            with Lock():
+                status = verify_start()
+        print(json.dumps(status))
+        if not status['open']:
+            raise SystemExit(1)
 elif action == 'local-remote-policy':
     if len(sys.argv) != 3 or sys.argv[2] not in ('on', 'off'):
         raise SystemExit('Expected local-remote-policy on or off')

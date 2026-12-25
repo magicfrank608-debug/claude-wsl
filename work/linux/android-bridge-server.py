@@ -19,10 +19,9 @@ address,gateway=sys.argv[1:3]
 def permitted():
     try:
         status=json.loads(STATE.read_text())
-        probes=status.get('probes',[])
-        return (status.get('open')
-            and 0 <= time.time()-status['checked_at'] < 12
-            and len(probes)==2 and all(p.get('ok') for p in probes))
+        # The guard decides which answers are enough; one silent site is not a failure.
+        return (status.get('open') and status.get('reason')=='verified'
+            and 0 <= time.time()-status['checked_at'] < 12)
     except (OSError,ValueError,KeyError):
         return False
 
