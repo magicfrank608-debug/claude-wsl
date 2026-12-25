@@ -23,6 +23,15 @@ Claude Code / 浏览器 → 只有回环的网络空间 → 出口守卫 → mih
 
 `setup` 会请求一次管理员权限，用来添加防火墙规则，让 WSL 能访问专用代理。安装 Ubuntu 软件包时还没有固定出口，这一步使用 Windows 的普通网络。
 
+## 从旧版升级
+
+1. 保存 WSL 里的工作，备份整个发行版：`wsl --export Claude-WSL claude-wsl-backup.tar`。
+2. 在原来的仓库目录更新代码。`runtime/proxy/` 里的代理配置和 mihomo 会保留。
+3. 运行 `Claude-WSL.cmd setup`。询问组件时直接回车，只更新已有的部分。
+4. 运行 `Claude-WSL.cmd panel`，点“恢复网络”，确认显示“出口已锁定”。
+
+项目文件、登录状态和主目录里改过的配置都会保留。被替换的系统文件会先存到发行版内的 `/var/backups/claude-wsl`。
+
 ## 组件
 
 `setup` 默认安装 `gui`。以后重新运行 `setup` 可以更新或添加组件，你在主目录里改过的配置会保留。

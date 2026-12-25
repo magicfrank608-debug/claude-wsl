@@ -143,7 +143,7 @@ function Install-Distribution {
     Invoke-Guest (@('/bin/bash', "$stage/work/linux/bootstrap.sh") + $options) '安装未完成。修正上面的错误后重新运行 setup 即可继续。'
 }
 function Update-Distribution {
-    Write-Host '更新会重启 Claude-WSL，其中正在运行的程序会被结束。主目录里你改过的配置会保留。'
+    Write-Host '更新会重启 Claude-WSL，其中正在运行的程序会被结束。主目录里你改过的配置会保留，被替换的文件会先备份。'
     if (!$Yes -and (Read-Host '继续？输入 y 确认') -ne 'y') { throw '已取消。' }
     Copy-GuestSources
     $add = if ($Components) { @('--with', $Components) } else { @() }
@@ -154,7 +154,7 @@ function Update-Distribution {
         $route = (& $wsl -d $name -u root --exec ip -j route | ConvertFrom-Json) | Where-Object dst -eq 'default' | Select-Object -First 1
         Invoke-Guest (@('/usr/local/sbin/claude-workspace', 'admin', $route.gateway, '/bin/bash', "$stage/work/linux/bootstrap.sh", '--packages-only') + $add) '下载新组件失败。'
     }
-    Invoke-Guest (@('/usr/bin/python3', "$stage/work/rebuild/guest/deploy.py", 'install') + $add) '更新失败。'
+    Invoke-Guest (@('/usr/bin/python3', "$stage/work/rebuild/guest/deploy.py", 'install', '--adopt') + $add) '更新失败。旧文件的备份在 /var/backups/claude-wsl。'
 }
 
 try {
@@ -168,14 +168,14 @@ try {
         & $wsl -d $name -u root --exec /usr/bin/test -x /usr/local/sbin/claude-egress-guard
         $installed = $LASTEXITCODE -eq 0
     }
-    if (!$PSBoundParameters.ContainsKey('Components')) {
+    if (!$PSBoundParameters.ContainsKey('Components') -and !$Yes) {
         $list = Get-Content -LiteralPath (Join-Path $root 'work/rebuild/guest/components.json') -Raw -Encoding UTF8 | ConvertFrom-Json
         Write-Host "`n可选组件："
         foreach ($item in $list.PSObject.Properties) { Write-Host ('  {0,-8} {1}' -f $item.Name, $item.Value.about) }
         $prompt = if ($installed) { '要新增的组件，逗号分隔，直接回车只更新' } else { '要安装的组件，逗号分隔，直接回车安装 gui' }
         $Components = (Read-Host $prompt).Replace('，', ',').Replace(' ', '')
-        if (!$Components -and !$installed) { $Components = 'gui' }
     }
+    if (!$Components -and !$installed) { $Components = 'gui' }
     if ($installed) { Update-Distribution } else { Install-Distribution }
     & $wsl --terminate $name
     Install-Proxy

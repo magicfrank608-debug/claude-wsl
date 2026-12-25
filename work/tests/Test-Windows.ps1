@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][string]$Image,
     [Parameter(Mandatory)][string]$Mihomo,
     [string]$Components = 'core',
-    [string]$Add
+    [string]$Add,
+    [string]$OldSource          # Install this older checkout first, then update it
 )
 $ErrorActionPreference = 'Stop'
 $env:WSL_UTF8 = '1'
@@ -36,7 +37,19 @@ Write-Host "PowerShell $($PSVersionTable.PSVersion)"
 
 Step 'check and setup'
 Invoke-Script 'Setup.ps1' @('-CheckOnly')
-Invoke-Script 'Setup.ps1' @('-Image', $Image, '-ExpectedIp', $public, '-Components', $Components, '-Mihomo', $Mihomo)
+if ($OldSource) {
+    & wsl.exe --import Claude-WSL (Join-Path $env:LOCALAPPDATA 'Claude-WSL-Distro') $Image --version 2
+    [IO.File]::WriteAllText((Join-Path $OldSource 'ip.txt'), $public)
+    Push-Location $OldSource
+    & wsl.exe -d Claude-WSL -u root --exec /bin/bash work/linux/bootstrap.sh ip.txt
+    if ($LASTEXITCODE -ne 0) { throw 'The old version could not be installed.' }
+    Pop-Location
+    & wsl.exe --terminate Claude-WSL
+    Step 'update the old version'
+    Invoke-Script 'Setup.ps1' @('-Yes', '-Mihomo', $Mihomo)
+} else {
+    Invoke-Script 'Setup.ps1' @('-Image', $Image, '-ExpectedIp', $public, '-Components', $Components, '-Mihomo', $Mihomo)
+}
 
 Step 'local exit'
 $exitConfig = Join-Path $scratch 'exit.yaml'

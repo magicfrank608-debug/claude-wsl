@@ -26,9 +26,20 @@ jobs:
   wsl:
     # The whole product on a real Windows with WSL 2.
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Empty: a new installation. Otherwise: update from this older commit.
+        from: ['', 74529c9]
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        if: matrix.from
+        with:
+          repository: ya-hu666/claude-wsl
+          ref: 74529c97344c90125c3c8c53e6b2e7aa6d5a2ad2
+          path: old
       - name: Download Ubuntu and mihomo
         shell: pwsh
         env:
@@ -43,7 +54,7 @@ jobs:
           Move-Item "$env:RUNNER_TEMP\mihomo\*.exe" "$env:RUNNER_TEMP\mihomo.exe"
       - name: Set up, connect, import, install and run in Windows PowerShell 5.1
         shell: cmd
-        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Windows.ps1 -Image "%RUNNER_TEMP%\ubuntu.wsl" -Mihomo "%RUNNER_TEMP%\mihomo.exe" -Add desktop,ssh
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Windows.ps1 -Image "%RUNNER_TEMP%\ubuntu.wsl" -Mihomo "%RUNNER_TEMP%\mihomo.exe" ${{ matrix.from && '-OldSource "%CD%\old"' || '-Add desktop,ssh' }}
       - name: Diagnostics
         if: failure()
         shell: pwsh

@@ -6,6 +6,7 @@ import hashlib
 import ipaddress
 import json
 import os
+import re
 from pathlib import Path
 import pwd
 import secrets
@@ -13,7 +14,9 @@ import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
+import time
 
 
 HERE = Path(__file__).resolve().parent
@@ -59,8 +62,11 @@ def with_requirements(names):
 def installed_components():
     if SELECTED.exists():
         return json.loads(SELECTED.read_text())
-    # Distributions from before components existed have everything.
-    return list(load_components()) if GUARD.exists() else []
+    if not GUARD.exists():
+        return []
+    # Installed before components existed: recognize them by their files.
+    rows = json.loads(MANIFEST.read_text())
+    return [name for name in load_components() if any(r["component"] == name and Path(r["path"]).exists() for r in rows)]
 
 
 def choose_components(requested):
@@ -94,13 +100,22 @@ def read_pin(path):
     return str(ipaddress.IPv4Address(path.read_text().strip()))
 
 
+def current_pin():
+    if PIN.is_file():
+        return PIN.read_text().strip()
+    # The first releases kept the address inside the guard.
+    match = re.search(r"(?m)^EXPECTED\s*=\s*'([0-9.]+)'", GUARD.read_text()) if GUARD.is_file() else None
+    require(match, "No expected exit address is configured. Pass --expected-ip-file.")
+    return match[1]
+
+
 def get_pin(args):
     if args.live:
         # Reference only. Keep the actual site address out of logs and release sources.
         return str(ipaddress.IPv4Address(PIN.read_text().strip()))
     if args.rehearsal:
         return "192.0.2.1"
-    value = read_pin(args.expected_ip_file) if args.expected_ip_file else PIN.read_text().strip()
+    value = read_pin(args.expected_ip_file) if args.expected_ip_file else current_pin()
     ip = ipaddress.IPv4Address(value)
     require(ip.is_global and not ip.is_multicast, "The production pin must be a public unicast IPv4 address.")
     return value
@@ -271,6 +286,19 @@ def read_installed():
     return json.loads(INSTALLED.read_text()) if INSTALLED.exists() else {}
 
 
+def back_up(rows):
+    """Keep the current version of everything that this installation is about to replace."""
+    paths = [path for path, _, _ in rows if path.is_file()] + [p for p in (PIN, SELECTED, INSTALLED) if p.is_file()]
+    folder = Path("/var/backups/claude-wsl")
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    archive = folder / (time.strftime("%Y%m%d-%H%M%S") + ".tar.gz")
+    with tarfile.open(archive, "x:gz") as tar:
+        for path in paths:
+            tar.add(path, recursive=False)
+    archive.chmod(0o600)
+    print(f"Previous version saved in {archive}")
+
+
 def install(rows, pin, args):
     mode = "rehearsal" if args.rehearsal else "production"
     require(not args.rehearsal or args.site_dir is None, "Do not import site inputs in a rehearsal.")
@@ -278,11 +306,13 @@ def install(rows, pin, args):
     require("cursor-authorized-keys" not in blobs or "ssh" in args.components, "SSH keys need the ssh component.")
     require(not blobs.keys() & {"android-server.conf", "android-bridge.enabled"} or "android" in args.components,
             "Android settings need the android component.")
+    if GUARD.exists():
+        back_up(rows)
     if MARKER.exists():
         require(MARKER.read_text().strip() == mode, "Installation mode differs from the existing build")
     else:
-        require(not GUARD.exists() and not Path("/usr/local/sbin/claude-workspace").exists(),
-                "Refusing to overwrite an unmanaged deployed workstation")
+        require(args.adopt or not GUARD.exists() and not Path("/usr/local/sbin/claude-workspace").exists(),
+                "This workstation was not installed by this tool. Use --adopt to back it up and take it over.")
         write(MARKER, (mode+"\n").encode(), mode=0o600)
     ensure_accounts()
     write(SELECTED, json.dumps(args.components).encode())
@@ -430,6 +460,7 @@ if __name__ == "__main__":
     group.add_argument("--expected-ip-file", type=Path, help="Root-owned private file containing the expected public egress IPv4")
     p.add_argument("--site-dir", type=Path, help="Root-owned private directory for optional SSH client authorization and Android sharing")
     p.add_argument("--with", dest="with_", metavar="NAMES", help="Comma-separated components to add, or all. A new installation defaults to gui")
+    p.add_argument("--adopt", action="store_true", help="Take over a workstation that was deployed by hand")
     p.add_argument("--fresh-dev-data", action="store_true", help="Initialize an empty local MySQL data directory and fresh MinIO credentials")
     args = p.parse_args()
     if args.operation == "check-sources":
