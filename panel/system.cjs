@@ -64,6 +64,14 @@ module.exports = {
   fetchProxyProgram: root => run(POWERSHELL, script(root, ['-ProxyOnly']), { timeout: 600000 }),
   latestVersion: root => run(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'outputs', 'Update-Project.ps1'), '-Action', 'Check'], { timeout: 30000 }),
   updateProject: (root, sha) => run(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'outputs', 'Update-Project.ps1'), '-Action', 'Apply', '-Sha', sha], { timeout: 600000 }),
+  // For outputs/Diagnose.ps1. Otherwise the error is gone when this window closes.
+  saveJob(root, { title, ok, steps, log = [] }) {
+    const file = path.join(root, 'runtime', 'panel-jobs.json');
+    let jobs = [];
+    try { jobs = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+    jobs.push({ at: new Date().toLocaleString('sv'), title, ok, steps, log: ok ? [] : log.slice(-60) });
+    try { fs.writeFileSync(file, JSON.stringify(jobs.slice(-5), null, 1)); } catch {}
+  },
   // What Clash Verge runs right now, including groups added by its own scripts.
   clashVergeConfig: () => ['io.github.clash-verge-rev.clash-verge-rev', 'io.github.clash-verge-rev.clash-verge-rev.dev', 'clash-verge']
     .map(name => path.join(process.env.APPDATA || '', name, 'clash-verge.yaml')).find(file => fs.existsSync(file)) ?? null,

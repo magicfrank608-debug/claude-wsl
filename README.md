@@ -52,6 +52,12 @@ Ubuntu 安全补丁、Node.js、Firefox 和 Claude Desktop 用 `.\Claude-WSL upd
 | `android` | 把安卓模拟器或设备接入同一出口 |
 | `devdata` | MySQL、Redis、MinIO 的启动脚本。程序文件只在离线发布包中 |
 
+## 出错时
+
+在程序文件夹里打开 PowerShell，运行 `.\Claude-WSL diagnose`。它会把安装进行到哪一步、网络、代理和守卫的状态、最近的报错收进一个文本文件，保存在“下载”文件夹并打开。装到一半、WSL 启动不了或没有管理员权限时也能用。
+
+密码、订阅链接、节点、公网 IP、用户名和 Wi-Fi 名会自动去掉。文件只留在你的电脑上，发给别人之前请先看一遍。
+
 ## 命令行（可选）
 
 界面能做的事也可以用命令完成，在 PowerShell 里运行 `.\Claude-WSL help` 查看。例如 `.\Claude-WSL code` 启动 Claude Code，`.\Claude-WSL maintenance` 打开经过固定出口的 root 终端。
@@ -106,6 +112,7 @@ Ubuntu 安全补丁、Node.js、Firefox 和 Claude Desktop 用 `.\Claude-WSL upd
 node --test work/tests/test-panel.cjs
 node work/tests/test-mihomo.cjs /path/to/mihomo
 python3 work/tests/test-import.py
+pwsh -NoProfile -File work/tests/Test-Diagnose.ps1
 docker run --rm --privileged -v "$PWD:/src:ro" ubuntu:24.04 bash /src/work/tests/guest-e2e.sh
 ```
 
