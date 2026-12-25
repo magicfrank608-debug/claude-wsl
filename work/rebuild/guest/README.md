@@ -1,6 +1,6 @@
 # Linux 部署源
 
-`files.json` 记录每个安装目标的源文件、SHA-256、属主、组和权限。源文件在 `work/linux`。三个原本内嵌公网出口地址的脚本使用同一个占位符，生成目标文件时才填入站点配置。
+`files.json` 记录每个安装目标的源文件、属主、组和权限。源文件的完整性由 Git 保证，离线发布包由 `release-sha256.json` 保证。源文件在 `work/linux`。三个原本内嵌公网出口地址的脚本使用同一个占位符，生成目标文件时才填入站点配置。
 
 在 Windows 工作区执行只读对照。它从 stdin 传输经过哈希检查的清单与内容，在发行版内核对文件、符号链接和身份。系统不会为这次检查创建临时文件。Claude Code 在使用中会调整每模型偏好；当前实例若仅这一项不同，工具会明确报告。对新安装执行 verify 时始终要求文件完整一致。
 
@@ -34,4 +34,3 @@ Claude 的 `~/.claude/CLAUDE.md` 与 Codex 的 `~/.codex/AGENTS.md` 随部署恢
 - **Android 分享**。同一目录可放 `android-server.conf`，内容为 WireGuard 服务端配置，权限 0600。提供该文件时，安装器恢复 VPN 与桥接启用标记。仅需要桥接时可提供空的 `android-bridge.enabled`，同样设为 0600。设备侧配置与密钥由其持有者单独保管。
 - **开发数据库**。若要从空数据库开始，给安装命令加 `--fresh-dev-data`。这会初始化空的 MySQL 数据目录，在用户私有日志 `~/.local/var/mysql/log/error.log` 写入 MySQL 的临时密码，给 MinIO 生成新的本地凭据。已有的数据库和环境文件优先保留。个人项目的库表和对象存储内容需要恢复对应的数据备份。
 - **复核可选项**。给生产 verify 命令传回同一 `--site-dir` 可核对已部署的 SSH 授权和 VPN 服务端配置。安装时传过 `--fresh-dev-data` 也可以在 verify 时再次指定，以检查 MySQL 初始化和本地服务凭据文件权限。
-- **旧远程桌面回滚**。`claude-remote-rollback` 属于历史部署的回滚工具，依赖当次位于 `/var/backups/claude-remote-desktop` 的快照。在新实例上回滚请使用本次新建实例的备份。

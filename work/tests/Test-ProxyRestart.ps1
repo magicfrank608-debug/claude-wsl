@@ -1,7 +1,7 @@
 #requires -Version 5.1
 # Run on Windows with powershell.exe or pwsh.exe. The fixture has no sockets.
 param([string]$Launcher, [string]$Preparer, [string]$ConcurrentFixture,
-      [ValidateSet('Live','Portable','Legacy')][string]$Profile='Live')
+      [ValidateSet('Live','Legacy')][string]$Profile='Live')
 $ErrorActionPreference = 'Stop'
 # A Python parent running under pwsh can pass PS7's modules into Windows PowerShell.
 # Prefer the test engine's native cmdlets in this process and its fixture children.
@@ -108,10 +108,7 @@ try {
     $null = [IO.Directory]::CreateDirectory($output)
     if (!$Launcher) { $Launcher = Join-Path $project 'outputs/Start-Claude-WSL.ps1' }
     Copy-Item -LiteralPath $Launcher -Destination $entry
-    if (!$Preparer) {
-        $Preparer = if ($Profile -eq 'Live') { Join-Path $project 'runtime/prepare-proxy.cjs' }
-                    else { Join-Path $project 'work/rebuild/host/templates/prepare-proxy.cjs' }
-    }
+    if (!$Preparer) { $Preparer = Join-Path $project 'runtime/prepare-proxy.cjs' }
     Copy-Item -LiteralPath $Preparer -Destination (Join-Path $scratch 'runtime/prepare-proxy.cjs')
     # The launcher starts and stops an actual short-lived executable in our temp directory.
     # It implements the config validator and a PID-tagged readiness marker only.

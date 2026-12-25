@@ -2,7 +2,6 @@
 import argparse
 import base64
 import gzip
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -21,8 +20,6 @@ def main():
         if path.parent != root or path.is_symlink():
             raise SystemExit("Unexpected source path")
         data = path.read_bytes()
-        if hashlib.sha256(data).hexdigest() != row["sha256"]:
-            raise SystemExit("Source digest mismatch: " + path.name)
         rows.append([row, base64.b64encode(data).decode()])
     payload = json.dumps({"implementation": (here / "deploy.py").read_text(encoding="utf-8"), "rows": rows})
     check = """

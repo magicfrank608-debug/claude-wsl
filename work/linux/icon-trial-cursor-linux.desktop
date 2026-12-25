@@ -1,9 +1,0 @@
-[Desktop Entry]
-Name=Cursor (Linux, Xfce)
-Comment=Official Linux Cursor inside the isolated Xfce desktop
-Exec=/usr/local/bin/cursor-desktop-isolated --new-window %F
-Icon=co.anysphere.cursor
-Type=Application
-Terminal=false
-Categories=Development;IDE;TextEditor;
-StartupWMClass=Cursor

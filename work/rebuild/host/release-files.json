@@ -1,0 +1,47 @@
+{
+  "workspace": [
+    "Claude-WSL.cmd",
+    "outputs/Check-WSLg-Display.ps1",
+    "outputs/Clipboard-Bridge.cs",
+    "outputs/Clipboard-Bridge.ps1",
+    "outputs/Import-Files-to-WSL.ps1",
+    "outputs/Import-Folder-to-WSL.ps1",
+    "outputs/Native-Process.ps1",
+    "outputs/Resume-Codex-Claude-Conversation.ps1",
+    "outputs/Start-Claude-WSL.ps1",
+    "outputs/Start-Codex-Desktop.ps1",
+    "outputs/Start-Cursor-Claude-WSL.ps1",
+    "outputs/Start-Cursor-Linux-WSL.ps1",
+    "outputs/Start-Local-Desktop.ps1",
+    "outputs/Start-Trial-Desktop.ps1",
+    "outputs/Start-WSL-Maintenance.ps1",
+    "runtime/distro/shortcut.ico",
+    "runtime/prepare-proxy.cjs",
+    "runtime/proxy/mihomo.exe"
+  ],
+  "host": [
+    "Initialize-ProxyInputs.ps1",
+    "Install-DesktopTasks.ps1",
+    "README.md",
+    "profile/.wslconfig.example",
+    "profile/.wslgconfig.example",
+    "profile/ssh_config_claude_wsl",
+    "programdata/ClaudeWslDesktop/Common-Desktop.ps1",
+    "programdata/ClaudeWslDesktop/Manage-Desktop.ps1",
+    "programdata/ClaudeWslDesktop/Network-Desktop.ps1",
+    "programdata/ClaudeWslDesktop/Prepare-Desktop.ps1",
+    "programdata/ClaudeWslRemote/Activate-Network.ps1",
+    "programdata/ClaudeWslRemote/Bridge.cmd",
+    "programdata/ClaudeWslRemote/Common.ps1",
+    "programdata/ClaudeWslRemote/Initialize-Workspace.ps1",
+    "programdata/ClaudeWslRemote/Install-Host.ps1",
+    "programdata/ClaudeWslRemote/Manage-Remote.ps1",
+    "programdata/ClaudeWslRemote/Prepare-Bridge.ps1",
+    "programdata/ClaudeWslRemote/Setup-Client.ps1",
+    "templates/WSL-Desktop.rdp.in"
+  ],
+  "external-sha256": {
+    "runtime/distro/shortcut.ico": "e2fbbe078f5cecb21dafa968ce3b4012f6f8c99752aaedc1225100d6df21293b",
+    "runtime/proxy/mihomo.exe": "3c107d54ef1b895e4980b53f517d52f3c1137101fa2637347c9ce343fc50d7b2"
+  }
+}

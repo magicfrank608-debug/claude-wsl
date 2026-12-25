@@ -12,7 +12,7 @@ import time
 os.umask(0o077)
 state = Path('/run/claude-workspace')
 if os.geteuid() == 0 or os.readlink('/proc/self/ns/net') != (state / 'netns-id').read_text().strip():
-    raise SystemExit('Open this desktop with Trial-Claude-WSL.cmd desktop')
+    raise SystemExit('Open this desktop with Claude-WSL.cmd trial')
 desktop_mode_lock = (state / 'input-method/desktop-mode.lock').open('a')
 try:
     fcntl.flock(desktop_mode_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
