@@ -47,7 +47,7 @@ Claude-WSL.cmd stop
 wsl --unregister Claude-WSL
 ```
 
-`stop` 不能省，它会清除断网规则，否则新装的环境无法联网。漏掉时运行 `wsl --shutdown` 即可。
+先备份，再 `stop`，最后删除，顺序不能变。`stop` 会清除断网规则，否则新装的环境无法联网。漏掉时运行 `wsl --shutdown` 即可。
 
 更新代码后按“安装”一节重新运行 `Claude-WSL.cmd setup`。`runtime/proxy/` 不受影响，留在原目录就不用重填代理。换新目录时，把整个 `runtime/proxy/` 复制过去。
 

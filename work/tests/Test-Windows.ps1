@@ -129,6 +129,8 @@ try {
         & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/projects/keep.txt
         cmd.exe /c "wsl -d Claude-WSL -u claude --exec tar -czf - -C /home/claude projects > `"$archive`""
         if ($LASTEXITCODE -ne 0) { throw 'Backup failed.' }
+        # The backup started the distribution again, and with it the shared rules.
+        Invoke-Launcher 'Stop'
         & wsl.exe --unregister Claude-WSL
         Set-NetFirewallRule -Name Claude-WSL-Proxy -Program 'C:\old\mihomo.exe'
         Invoke-Script 'Setup.ps1' @('-Image', $Image, '-ExpectedIp', $public, '-Components', 'core')
