@@ -239,7 +239,7 @@ def probe(gateway):
         # Do not wait for the full timeout: a round must end well before the 12 second lease.
         done, late = concurrent.futures.wait(asked, timeout=2)
         if late or not all(item.result()['ok'] for item in done):
-            asked.append(pool.submit(one, order[REQUIRED], 3))
+            asked.append(pool.submit(one, order[REQUIRED], 2))
         return [item.result() for item in asked]
 
 def wrong_address(results):
