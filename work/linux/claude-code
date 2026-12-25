@@ -1,0 +1,26 @@
+#!/bin/bash
+# claude-code [PROJECT] [CLAUDE ARGUMENTS]: start Claude Code inside one project.
+set -euo pipefail
+claude=$HOME/.local/bin/claude
+cd "$HOME/projects"
+if (($#)) && [[ "$1" != -* ]]; then
+    if [[ "$1" == */* || "$1" == .* || ! -d "$1" ]]; then
+        printf '没有找到项目“%s”。现有项目：\n' "$1" >&2
+        ls -1t >&2
+        exit 1
+    fi
+    cd "./$1"
+    shift
+elif ((!$#)) && [[ -t 0 && -t 1 ]]; then
+    mapfile -t projects < <(find . -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%T@ %f\n' | sort -rn | cut -d' ' -f2-)
+    if ((${#projects[@]})); then
+        printf '选择项目（最近修改的在前）：\n'
+        for i in "${!projects[@]}"; do printf '  %d  %s\n' "$((i + 1))" "${projects[i]}"; done
+        read -rp '输入编号，直接回车则打开整个 projects 目录：' choice
+        if [[ -n "$choice" ]]; then
+            [[ "$choice" =~ ^[1-9][0-9]{0,5}$ ]] && ((choice <= ${#projects[@]})) || { printf '没有这个编号。\n' >&2; exit 1; }
+            cd "./${projects[choice - 1]}"
+        fi
+    fi
+fi
+exec "$claude" "$@"

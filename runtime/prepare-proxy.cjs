@@ -56,7 +56,7 @@ async function main() {
     : { name, type: 'select', use: ['subscription'], filter: clash.only(wanted) };
   const probe = { url: 'https://www.gstatic.com/generate_204', 'expected-status': '204', interval: 300, timeout: 5000 };
   const node = subscription ? (subscription.node ? chosen(fallback, subscription.node)
-    : { name: fallback, use: ['subscription'], type: 'url-test', 'exclude-filter': `(?i)${clash.NOTICE}`, 'exclude-type': clash.LOCAL_TYPES.join('|'), tolerance: 150, lazy: false, ...probe })
+    : { name: fallback, use: ['subscription'], type: 'url-test', 'exclude-filter': `(?i)${clash.NOTICE}`, 'exclude-type': clash.LOCAL_TYPES.join('|'), tolerance: 150, 'max-failed-times': 2, lazy: false, ...probe })
     : !proxies.length ? null : multi ? { name: fallback, type: 'fallback', proxies: names,
     url: 'https://www.google.com/generate_204', 'expected-status': '204',
     interval: 180, timeout: 8500, lazy: true } : proxies[0];

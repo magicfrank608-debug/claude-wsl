@@ -25,6 +25,8 @@ async function fixture(t, overrides = {}) {
   for (const name of ['prepare-proxy.cjs', 'subscription.cjs', 'clash-groups.cjs', 'vendor']) fs.cpSync(path.join(project, 'runtime', name), path.join(root, 'runtime', name), { recursive: true });
   fs.mkdirSync(path.join(root, 'work/rebuild/guest'), { recursive: true });
   fs.copyFileSync(path.join(project, 'work/rebuild/guest/components.json'), path.join(root, 'work/rebuild/guest/components.json'));
+  fs.mkdirSync(path.join(root, 'work/linux'));
+  if (overrides.version) fs.writeFileSync(path.join(root, 'version.txt'), overrides.version);
   const calls = [];
   const log = name => async (...a) => { calls.push(name === 'ip' ? `ip ${a[0]}` : name); return ok; };
   const system = {
@@ -35,7 +37,7 @@ async function fixture(t, overrides = {}) {
     guestComponents: async () => ({ ...ok, out: '["core"]' }),
     ...overrides,
   };
-  const { server, token } = createPanel({ root, system });
+  const { server, token } = createPanel({ root, system, restart: () => calls.push('restart') });
   await listen(server, 0);
   t.after(() => { server.close(); fs.rmSync(root, { recursive: true, force: true }); });
   const port = server.address().port;
@@ -290,10 +292,43 @@ proxy-groups:
   config.stage(path.join(f.dir, '../..'), { nodes: [], egressIp: '', subscription: { node: '' }, exit: { type: 'subscription', node: 'Nested' } }, true, pending);
   const made = generate(f.dir)['proxy-groups'];
   assert.deepEqual(made[0], { name: 'Pinned exit', type: 'select', proxies: ['Nested'] });
-  assert.deepEqual(made.map(g => g.name).sort(), ['A', 'Auto', 'B', 'Entry', 'HK', 'JP', 'Nested', 'Pinned exit']);
-  assert.equal(made.find(g => g.name === 'Auto').interval, 60);
+  assert.deepEqual(made.map(g => g.name).sort(), ['Auto', 'Entry', 'JP', 'Nested', 'Pinned exit']);
+  assert.equal(made.find(g => g.name === 'Auto').filter, '^B$`^A$');
   assert.doesNotMatch(JSON.stringify(made), /DIRECT|"Out"/);
   const view = (await f.request('/api/config')).json();
   assert.deepEqual([view.subscription.host, view.subscription.refreshable, view.exit.node], ['Clash Verge 当前配置', true, 'Nested']);
   for (const other of ['', 'dm1lc3M6Ly9hYmM=', 'a: [']) assert.equal(groups.parse(Buffer.from(other)).groups.size, 0);
+});
+
+test('a new version is offered, installed and followed by the Linux files', async t => {
+  const [old, next] = ['a'.repeat(40), 'b'.repeat(40)];
+  let checks = 0;
+  const f = await fixture(t, { version: `${old} 2026-12-01\n`, latestVersion: async () => { checks++; return { ...ok, out: `${next} 2026-12-25` }; },
+    updateProject: async (root, sha) => { f.calls.push('replace ' + sha); return ok; }, setup: async () => ok });
+  const state = (await f.request('/api/update')).json();
+  assert.deepEqual([state.available, state.version.date, state.latest.date], [true, '2026-12-01', '2026-12-25']);
+  await f.request('/api/update');
+  assert.equal(checks, 1, 'GitHub is not asked on every page load');
+  assert.equal((await f.request('/api/update-project', {})).json().ok, true);
+  await new Promise(r => setTimeout(r, 600));
+  assert.deepEqual(f.calls, ['replace ' + next, 'restart']);
+  assert.equal((await f.request('/api/status')).json().version, old, 'the page compares this to notice the new process');
+
+  assert.equal((await f.request('/api/environment')).json().guestOutdated, true);
+  await f.request('/api/install', { mode: 'update' });
+  await settled(f);
+  assert.equal((await f.request('/api/environment')).json().guestOutdated, false);
+  fs.writeFileSync(path.join(f.dir, '../../work/linux/x'), 'changed');
+  assert.equal((await f.request('/api/environment')).json().guestOutdated, true);
+});
+
+test('updates are refused when there is nothing to do or it is unsafe', async t => {
+  const sha = 'a'.repeat(40);
+  const same = await fixture(t, { version: `${sha} 2026-12-01`, latestVersion: async () => ({ ...ok, out: `${sha} 2026-12-01` }), updateProject: () => assert.fail('replaced') });
+  assert.match((await same.request('/api/update-project', {})).text, /已经是最新/);
+  const offline = await fixture(t, { latestVersion: async () => ({ code: 1, out: '', err: 'x' }) });
+  assert.match((await offline.request('/api/update')).json().error, /GitHub/);
+  const clone = await fixture(t, { version: '$Format:%H %cs$', latestVersion: async () => ({ ...ok, out: `${sha} 2026-12-01` }) });
+  fs.mkdirSync(path.join(clone.dir, '../../.git'));
+  assert.match((await clone.request('/api/update-project', {})).text, /git pull/);
 });

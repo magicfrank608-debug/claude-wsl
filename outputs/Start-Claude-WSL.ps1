@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Shell','Claude','Login','Browser','Init','Run','Stop','UpdateDesktop','InstallApps')]
+    [ValidateSet('Shell','Claude','Login','Browser','Init','Run','Stop','UpdateDesktop','InstallApps','Status')]
     [string]$Mode = 'Shell',
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$Command
@@ -115,6 +115,20 @@ function Initialize-DedicatedProxy {
     }
 }
 
+if ($Mode -eq 'Status') {
+    # Asking a stopped distribution would start it.
+    $running = @(& wsl.exe --list --running --quiet | ForEach-Object { $_.Trim() })
+    if ($running -notcontains 'Claude-WSL') { Write-Output ('Claude-WSL ' + [char]0x672A + [char]0x8FD0 + [char]0x884C); exit 0 }
+    & wsl.exe -d Claude-WSL -u root --exec /usr/local/sbin/claude-egress-guard explain
+    exit $LASTEXITCODE
+}
+if ($Mode -eq 'Claude' -and $env:CLAUDE_WSL_ARGS) {
+    # powershell.exe -File cannot pass arguments that start with a dash, so Claude-WSL.cmd
+    # hands over its raw command line. The first word is the command itself.
+    $words = @([regex]::Matches($env:CLAUDE_WSL_ARGS, '(?:"[^"]*"|[^\s"])+') | ForEach-Object { $_.Value.Replace('"', '') })
+    $Command = @($words | Select-Object -Skip 1)
+}
+
 $taskLock = Open-ProxyLock
 try {
     if ($Mode -eq 'Stop') {
@@ -168,8 +182,14 @@ $taskAction = switch ($Mode) {
     'InstallApps' { 'admin' }
 }
 $taskMaintenance = @('/usr/bin/setpriv','--no-new-privs','--bounding-set=-net_admin,-net_raw,-sys_admin,-sys_ptrace,-sys_module,-sys_boot,-sys_time')
+$taskClaude = '/usr/local/bin/claude-code'
+if ($Mode -eq 'Claude') {
+    # Not there yet when the files on Windows are newer than the distribution.
+    & wsl.exe -d Claude-WSL -u root --exec /usr/bin/test -x $taskClaude
+    if ($LASTEXITCODE -ne 0) { $taskClaude = '/home/claude/.local/bin/claude' }
+}
 [string[]]$taskLinuxCommand = switch ($Mode) {
-    'Claude' { @('/home/claude/.local/bin/claude') + @($Command) }
+    'Claude' { @($taskClaude) + @($Command) }
     'Login' { @('/home/claude/.local/bin/claude','auth','login','--claudeai') + @($Command) }
     'Browser' { if ($Command) { $Command } else { @('about:blank') } }
     'Run' { if (-not $Command) { throw 'Run mode requires a Linux command.' }; $Command }

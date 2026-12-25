@@ -71,9 +71,11 @@ function options(g) {
   const number = (key, low, high, other) => { const n = Number(g[key]); return Number.isInteger(n) && n >= low && n <= high ? n : other; };
   return {
     url: /^https?:\/\/\S+$/.test(g.url) ? g.url : PROBE_URL,
-    interval: number('interval', 10, 86400, 300),
-    timeout: number('timeout', 500, 60000, 5000),
-    // The route is always in use, so a broken line should be noticed early.
+    // While the guard is closed only its two probes use the route. A broken line must be
+    // noticed from those, so check often, give up early and check again after two failures.
+    interval: Math.min(60, number('interval', 10, 86400, 60)),
+    timeout: Math.min(3000, number('timeout', 500, 60000, 3000)),
+    'max-failed-times': 2,
     lazy: false,
     ...(g.type === 'url-test' ? { tolerance: number('tolerance', 0, 10000, 50) } : {}),
     ...(g.type === 'load-balance' && ['consistent-hashing', 'round-robin', 'sticky-sessions'].includes(g.strategy) ? { strategy: g.strategy } : {}),
@@ -89,8 +91,11 @@ function rebuild({ nodes, groups }, names) {
     if (result.has(name)) return;
     if (groups.has(name)) {
       const { type, members, options } = groups.get(name);
-      result.set(name, { name, type, proxies: members, ...options });
-      members.forEach(visit);
+      const plain = members.every(m => nodes.has(m));
+      // Expressions keep the order. Reading the nodes directly lets mihomo check them as soon
+      // as they are loaded; groups between them would be checked too early.
+      result.set(name, { name, type, ...(plain ? { use: ['subscription'], filter: members.map(only).join('`') } : { proxies: members }), ...options });
+      for (const member of members) if (!plain) visit(member); else if (nodes.get(member)) visit(nodes.get(member));
     } else if (nodes.has(name)) {
       result.set(name, { name, type: 'select', use: ['subscription'], filter: only(name) });
       if (nodes.get(name)) visit(nodes.get(name));

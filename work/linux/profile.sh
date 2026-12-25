@@ -17,7 +17,11 @@ export XMODIFIERS=@im=fcitx
 export GTK_IM_MODULE=fcitx
 export QT_IM_MODULE=fcitx
 export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/claude-workspace/input-method/bus
+# UTC unless the owner chose a zone: echo Asia/Tokyo > /etc/claude-workspace/timezone
 export TZ=Etc/UTC
+if [ -r /etc/claude-workspace/timezone ]; then TZ=$(cat /etc/claude-workspace/timezone); fi
+# fetch() ignores the proxy variables without this.
+export NODE_USE_ENV_PROXY=1
 export npm_config_proxy="$HTTP_PROXY"
 export npm_config_https_proxy="$HTTPS_PROXY"
 export npm_config_prefix="$HOME/.local"

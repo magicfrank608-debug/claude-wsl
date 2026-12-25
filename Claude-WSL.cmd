@@ -15,6 +15,12 @@ if /I "%command%"=="trial" goto trial
 if /I "%command%"=="files" goto files
 if /I "%command%"=="import-files" goto import_files
 if /I "%command%"=="import-folder" goto import_folder
+if /I "%command%"=="import-project" goto import_project
+if /I "%command%"=="paste" goto paste
+if /I "%command%"=="export" goto export
+if /I "%command%"=="clean-imports" goto clean_imports
+if /I "%command%"=="forward" goto forward
+if /I "%command%"=="status" goto status
 if /I "%command%"=="code" goto code
 if /I "%command%"=="maintenance" goto maintenance
 if /I "%command%"=="stop" goto stop
@@ -33,28 +39,31 @@ exit /b 2
 
 :shell
 call :launch_start Shell
-exit /b %errorlevel%
+goto finish
 :login
 call :launch_start Login
-exit /b %errorlevel%
+goto finish
 :browser
 call :launch_start Browser
-exit /b %errorlevel%
+goto finish
 :desktop
 call :launch_run /usr/local/bin/claude-desktop
-exit /b %errorlevel%
+goto finish
 :files
 call :launch_run /usr/local/bin/claude-files
-exit /b %errorlevel%
+goto finish
 :stop
 call :launch_start Stop
-exit /b %errorlevel%
+goto finish
+:status
+call :launch_start Status
+goto finish
 :setup
 :panel
 where /q node.exe || "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0outputs\Assist.ps1" node
 where /q node.exe || goto node_failed
-node.exe "%~dp0panel\server.cjs"
-goto finish
+rem One line: the panel can replace this file while it runs, and cmd.exe reads line by line.
+node.exe "%~dp0panel\server.cjs" & goto finish
 :node_failed
 echo.
 pause
@@ -70,7 +79,7 @@ call :launch_start InstallApps
 goto finish
 :update_desktop
 call :launch_start UpdateDesktop
-exit /b %errorlevel%
+goto finish
 :update
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0outputs\Start-WSL-Maintenance.ps1" -Mode UpdateApps
 goto finish
@@ -86,7 +95,24 @@ goto finish
 :import_folder
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0outputs\Import-to-WSL.ps1" -Folder
 goto finish
+:import_project
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0outputs\Import-to-WSL.ps1" -Project
+goto finish
+:paste
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0outputs\Import-to-WSL.ps1" -Clipboard
+goto finish
+:export
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0outputs\Manage-Projects.ps1" -Action Export -Name "%~2"
+goto finish
+:clean_imports
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0outputs\Manage-Projects.ps1" -Action Clean
+goto finish
+:forward
+node.exe "%~dp0outputs\Forward-Port.cjs" %2
+goto finish
 :code
+rem Unquoted on purpose, so that quotes inside the arguments keep their meaning.
+set CLAUDE_WSL_ARGS=%*
 call :launch_start Claude
 goto finish
 :launch_start
@@ -106,7 +132,7 @@ echo   install-apps    Install Claude Code and the selected applications
 echo.
 echo Use
 echo   shell           Open the isolated shell
-echo   code            Start Claude Code
+echo   code [PROJECT]  Start Claude Code, for example: code my-app --continue
 echo   login           Sign in to Claude
 echo   desktop         Open Claude Desktop
 echo   browser         Open Firefox
@@ -114,10 +140,16 @@ echo   files           Open the file manager
 echo   trial           Open the Xfce desktop
 echo   import-files    Copy files into the workspace
 echo   import-folder   Copy a folder into the workspace
+echo   import-project  Copy a project folder into projects, without node_modules
+echo   paste           Copy the image or files on the clipboard into the workspace
+echo   export [NAME]   Save a project as a ZIP file in the Windows downloads folder
+echo   clean-imports   List and delete earlier imports
+echo   forward PORT    Open a development server of the workspace in Windows
 echo.
 echo Maintain
+echo   status          Show whether the network is open, and why not
 echo   maintenance     Open a root shell behind the fixed exit
-echo   update          Update installed applications
+echo   update          Update Ubuntu, Node.js and the installed applications
 echo   update-desktop  Update Claude Desktop
 echo   stop            Stop Claude-WSL and its proxy
 exit /b 0

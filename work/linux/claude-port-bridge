@@ -1,0 +1,9 @@
+#!/bin/bash
+# Connect stdin and stdout to one development port of the workspace.
+set -euo pipefail
+[[ "$EUID" == 0 && "${1:-}" =~ ^[1-9][0-9]{3,4}$ ]]
+# 3128 is the way out through the fixed exit. It stays inside.
+(($1 >= 1024 && $1 <= 65535 && $1 != 3128))
+exec /usr/sbin/ip netns exec claude-work /usr/bin/setpriv --reuid=claude --regid=claude --init-groups \
+    --no-new-privs --bounding-set=-all --inh-caps=-all --ambient-caps=-all \
+    /usr/bin/socat STDIO "TCP4:127.0.0.1:$1,connect-timeout=10"

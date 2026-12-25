@@ -8,6 +8,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: node --test work/tests/test-panel.cjs
+      - run: python3 work/tests/test-import.py
       - name: Routes through policy groups and chained nodes with the real mihomo
         env:
           GH_TOKEN: ${{ github.token }}
@@ -27,6 +28,9 @@ jobs:
       - name: Every script parses in Windows PowerShell 5.1
         shell: cmd
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Syntax.ps1
+      - name: Update of the program itself
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Update.ps1 ${{ github.repository }} ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Command wrapper
         shell: cmd
         run: call Claude-WSL.cmd help
@@ -61,7 +65,7 @@ jobs:
           Move-Item "$env:RUNNER_TEMP\mihomo\*.exe" "$env:RUNNER_TEMP\mihomo.exe"
       - name: Set up, connect, import, install and run in Windows PowerShell 5.1
         shell: cmd
-        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Windows.ps1 -Image "%RUNNER_TEMP%\ubuntu.wsl" -Mihomo "%RUNNER_TEMP%\mihomo.exe" ${{ fromJSON('{"new":"-Add desktop,ssh","update":"-OldSource old","replace":"-OldSource old -Reinstall"}')[matrix.case] }}
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Windows.ps1 -Image "%RUNNER_TEMP%\ubuntu.wsl" -Mihomo "%RUNNER_TEMP%\mihomo.exe" ${{ fromJSON('{"new":"-Add desktop,ssh,devtools","update":"-OldSource old","replace":"-OldSource old -Reinstall"}')[matrix.case] }}
       - name: Diagnostics
         if: failure()
         shell: pwsh

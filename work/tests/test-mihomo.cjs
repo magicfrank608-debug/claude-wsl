@@ -51,8 +51,11 @@ async function main() {
   const site = await new Promise(resolve => web.listen(0, '127.0.0.1', () => resolve(web.address().port)));
   const [jp, vps, exit] = await Promise.all(['jp', 'vps', 'exit'].map(socksNode));
   const url = `http://127.0.0.1:${site}/`;
+  // Accepts connections and never answers, like a blocked line.
+  const silent = net.createServer(s => sockets.add(s.on('error', () => {})));
+  const blocked = await new Promise(resolve => silent.listen(0, '127.0.0.1', () => resolve(silent.address().port)));
   const node = (name, port, extra = '') => `  - {name: "${name}", type: socks5, server: 127.0.0.1, port: ${port}${extra}}`;
-  const content = Buffer.from(['proxies:', node('剩余流量：1 GB', 9), node('JP (A05) x0.01', jp.port), node('VPS dead', 9, ', dialer-proxy: "JP (A05) x0.01"'),
+  const content = Buffer.from(['proxies:', node('剩余流量：1 GB', 9), node('JP (A05) x0.01', jp.port), node('VPS dead', blocked, ', dialer-proxy: "JP (A05) x0.01"'),
     node('VPS via JP', vps.port, ', dialer-proxy: "JP (A05) x0.01"'), '  - {name: Local, type: direct}',
     'proxy-groups:',
     '  - {name: RackNerd VPN, type: select, proxies: [DIRECT, RackNerd Auto, VPS via JP]}',
@@ -92,7 +95,7 @@ async function main() {
   await through('a group before a separate fixed exit', { subscription: { node: 'RackNerd Auto' }, exit: fixed }, [`jp>${vps.port}`, `vps>${exit.port}`, `exit>${site}`]);
   await through('automatic selection with chained nodes', { subscription: { node: '' }, exit: fixed }, [`exit>${site}`]);
   for (const s of sockets) s.destroy();
-  for (const s of [web, jp.server, vps.server, exit.server]) s.close();
+  for (const s of [web, silent, jp.server, vps.server, exit.server]) s.close();
   fs.rmSync(root, { recursive: true, force: true });
 }
 main().then(() => process.exit(0), e => { console.error(e); process.exit(1); });

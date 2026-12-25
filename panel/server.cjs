@@ -1,22 +1,55 @@
 // Local control panel for the dedicated proxy and the fixed-egress guard.
 const fs = require('node:fs');
 const http = require('node:http');
+const { spawn } = require('node:child_process');
 const path = require('node:path');
-const { randomBytes, timingSafeEqual } = require('node:crypto');
+const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
 const config = require('./config.cjs');
 const subscription = require('../runtime/subscription.cjs');
 
 const tail = r => (r.err || r.out || `退出码 ${r.code}`).slice(-800);
 
-function createPanel({ root, system, token = randomBytes(24).toString('hex') }) {
+// Written by GitHub into its archives. A clone has a placeholder instead.
+function readVersion(root) {
+  let text = '';
+  try { text = fs.readFileSync(path.join(root, 'version.txt'), 'utf8'); } catch {}
+  const found = /^([0-9a-f]{40}) (\d{4}-\d\d-\d\d)/.exec(text);
+  return found && { sha: found[1], date: found[2] };
+}
+// Identifies the Linux files, so that the page can tell when the distribution has older ones.
+function guestDigest(root) {
+  const hash = createHash('sha256');
+  for (const folder of ['work/linux', 'work/rebuild/guest'])
+    for (const name of fs.readdirSync(path.join(root, folder)).sort()) {
+      const file = path.join(root, folder, name);
+      if (fs.statSync(file).isFile()) hash.update(name + '\0').update(fs.readFileSync(file));
+    }
+  return hash.digest('hex');
+}
+
+function createPanel({ root, system, token = randomBytes(24).toString('hex'), restart = () => {} }) {
   let job = null;
   let pending = null; // A loaded subscription that is not saved yet.
+  const version = readVersion(root);
+  const guestFile = path.join(root, 'runtime', 'guest-version');
+  let latest = null; // { sha, date, at }
+
+  // Asks GitHub at most once an hour, unless the user wants to know now.
+  async function checkUpdate(now) {
+    if (now || !latest || Date.now() - latest.at > 3600 * 1000) {
+      const r = await system.latestVersion(root);
+      const found = /([0-9a-f]{40}) (\d{4}-\d\d-\d\d)/.exec(r.out);
+      if (r.code !== 0 || !found) return { version, error: '暂时连不上 GitHub，没有检查到新版本。' };
+      latest = { sha: found[1], date: found[2], at: Date.now() };
+    }
+    return { version, clone: fs.existsSync(path.join(root, '.git')), latest: { sha: latest.sha, date: latest.date }, available: Boolean(version && version.sha !== latest.sha) };
+  }
 
   async function status() {
     // Asking a distribution would start it, possibly while setup is deleting it.
-    if (job?.running && job.setup) return { distro: 'busy', proxyBinary: true, protected: false, guard: null, job };
+    if (job?.running && job.setup) return { distro: 'busy', proxyBinary: true, protected: false, guard: null, job, version: version?.sha };
     const distro = await system.distro();
-    const result = { distro, proxyBinary: system.hasProxyBinary(root), protected: false, guard: null, job };
+    const result = { distro, proxyBinary: system.hasProxyBinary(root), protected: false, guard: null, job, version: version?.sha };
     if (distro !== 'running') return result;
     const r = await system.guardStatus();
     try {
@@ -104,6 +137,7 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
       checks: list.map(c => ({ name: c.Name, ok: c.Ok, later: c.Later, detail: c.Detail })),
       components: Object.entries(manifest()).map(([name, c]) => ({ name, label: c.label, about: c.about, requires: c.requires, offline: Boolean(c.offline) })),
       distro, installed,
+      guestOutdated: distro !== 'missing' && !(fs.existsSync(guestFile) && fs.readFileSync(guestFile, 'utf8') === guestDigest(root)),
     };
   }
   async function saveProxy(input) {
@@ -173,7 +207,9 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
       const title = { install: '安装', update: '更新', reinstall: '重新安装' }[mode];
       const running = runJob(title, async step => {
         if (mode !== 'update') await step('保存代理设置', () => saveProxy(proxy));
+        const digest = guestDigest(root);
         await runScript(onText => system.setup(root, args, onText));
+        fs.writeFileSync(guestFile, digest);
         job.setup = false;
         await step('确认固定 IP', verifyExit);
       }, { setup: true, log: [], percent: null });
@@ -207,9 +243,20 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
       if (await system.distro() === 'running') await start(step);
     }),
     open: async ({ name }) => {
-      if (!['code', 'desktop', 'browser', 'files', 'trial', 'import-files', 'import-folder'].includes(name)) throw new config.InputError('请求格式不正确。');
+      if (!['code', 'desktop', 'browser', 'files', 'trial', 'import-files', 'import-folder', 'import-project', 'paste', 'export'].includes(name)) throw new config.InputError('请求格式不正确。');
       system.open(root, name);
       return { ok: true };
+    },
+    'update-check': () => checkUpdate(true),
+    'update-project': async () => {
+      const state = await checkUpdate(false);
+      if (state.error) throw new config.InputError(state.error);
+      if (state.clone) throw new config.InputError('这份程序是用 Git 克隆的，请运行 git pull 更新。');
+      if (!state.available) throw new config.InputError('已经是最新版本。');
+      const result = await runJob('更新程序', step => step('下载新版并替换程序文件', () => system.updateProject(root, state.latest.sha)));
+      // The new files only take effect in a new process. The page reloads when it answers.
+      if (result.ok) setTimeout(restart, 500);
+      return result;
     },
     repair: ({ what }) => {
       const title = { wsl: '安装 WSL', nat: '修改 WSL 网络模式' }[what];
@@ -272,6 +319,7 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
       const name = req.url.slice(5);
       if (req.method === 'GET' && name === 'status') return send(200, await status());
       if (req.method === 'GET' && name === 'environment') return send(200, await environment());
+      if (req.method === 'GET' && name === 'update') return send(200, await checkUpdate(false));
       if (req.method === 'GET' && name === 'config') return send(200, config.publicView(config.paths(root).dir));
       if (req.method === 'POST' && Object.hasOwn(actions, name)) return send(200, await actions[name](await body(req, name === 'subscription' ? 24 * 1024 * 1024 : 262144)));
       send(404, { error: '不存在。' });
@@ -294,7 +342,21 @@ function listen(server, port) {
 async function main() {
   if (process.platform !== 'win32') throw new Error('请在 Windows 上双击 Claude-WSL.cmd');
   const system = require('./system.cjs');
-  const { server, token } = createPanel({ root: path.join(__dirname, '..'), system });
+  // Set by the previous version after an update, so that the open page keeps working.
+  const [oldPort, oldToken] = (process.env.CLAUDE_WSL_PANEL || '').split(':');
+  delete process.env.CLAUDE_WSL_PANEL;
+  const { server, token } = createPanel({ root: path.join(__dirname, '..'), system, ...(oldToken ? { token: oldToken } : {}),
+    restart() {
+      const { port } = server.address();
+      server.close(() => spawn(process.execPath, [__filename], { stdio: 'inherit', env: { ...process.env, CLAUDE_WSL_PANEL: `${port}:${token}` } })
+        .on('exit', code => process.exit(code ?? 1)));
+      server.closeAllConnections?.();
+    } });
+  if (oldPort) {
+    await listen(server, Number(oldPort));
+    console.log('\n程序已更新，界面会自动刷新。');
+    return;
+  }
   await listen(server, 17890).catch(() => listen(server, 0));
   const url = `http://127.0.0.1:${server.address().port}/#${token}`;
   console.log(`界面已在浏览器中打开。使用界面时请保留此窗口，用完可以关闭，不影响正在运行的 Claude。\n\n如果浏览器没有打开，请复制这个地址（只能在本机使用，请勿分享）：\n  ${url}`);

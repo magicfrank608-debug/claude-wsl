@@ -1,4 +1,7 @@
-"""CONNECT proxy whose HTTPS sites report the address in DIRECTORY/reply, or hang."""
+"""CONNECT proxy whose HTTPS sites report the address in DIRECTORY/reply, or hang.
+
+DIRECTORY/reply-HOST overrides the answer of one site.
+"""
 import pathlib
 import socket
 import ssl
@@ -18,16 +21,18 @@ def request(connection):
         if not chunk:
             raise ConnectionError
         data += chunk
+    return data
 
 
 def serve(connection):
     try:
-        request(connection)
+        host = request(connection).split()[1].decode().rsplit(':', 1)[0]
         connection.sendall(b'HTTP/1.1 200 OK\r\n\r\n')
         connection = tls.wrap_socket(connection, server_side=True)
         while True:
             request(connection)
-            reply = (directory / 'reply').read_text().strip()
+            override = directory / f'reply-{host}'
+            reply = (override if override.exists() else directory / 'reply').read_text().strip()
             if reply == 'hang':
                 time.sleep(6)
                 return

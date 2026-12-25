@@ -106,9 +106,61 @@ try {
     $sums = @(& wsl.exe -d Claude-WSL -u claude --exec /usr/bin/find /home/claude/Downloads/Imports -name '*.bin' -exec /usr/bin/sha256sum '{}' '+')
     Confirm-That (@($sums | Where-Object { $_ -like "*$hash*" }).Count -eq 2) 'both copies are identical'
 
+    Step 'projects'
+    $project = Join-Path $scratch 'demo app'
+    if (Test-Path -LiteralPath $project) { Remove-Item -LiteralPath $project -Recurse -Force }
+    & git.exe init --quiet $project
+    [IO.File]::WriteAllText((Join-Path $project 'run.sh'), "#!/bin/sh`r`necho it runs`r`n")
+    [IO.File]::WriteAllText((Join-Path $project 'notes.txt'), "a`r`nb`r`n")
+    & git.exe -C $project -c core.autocrlf=true add -A
+    & git.exe -C $project -c user.name=t -c user.email=t@t commit --quiet -m x
+    $null = New-Item -ItemType Directory -Path (Join-Path $project 'node_modules/x'), (Join-Path $project 'real')
+    [IO.File]::WriteAllText((Join-Path $project 'node_modules/x/y.js'), 'y')
+    $null = New-Item -ItemType Junction -Path (Join-Path $project 'linked') -Target (Join-Path $project 'real')
+    Invoke-Script 'Import-to-WSL.ps1' @('-Project', '-Path', $project)
+    Invoke-Launcher 'Run' @('/bin/bash', '-c', 'cd "$HOME/projects/demo app" && test "$(./run.sh)" = "it runs" && test -z "$(git status --porcelain)" && test ! -e node_modules && test ! -e linked')
+    Write-Host 'ok   a project with a junction and node_modules arrives ready to use'
+    Invoke-Script 'Manage-Projects.ps1' @('-Action', 'Export', '-Name', 'demo app', '-Destination', $scratch)
+    $zip = Get-ChildItem -LiteralPath $scratch -Filter 'demo app-*.zip' | Select-Object -Last 1
+    Expand-Archive -LiteralPath $zip.FullName -DestinationPath (Join-Path $scratch 'exported') -Force
+    Confirm-That (Test-Path -LiteralPath (Join-Path $scratch 'exported/demo app/notes.txt')) 'export writes a readable ZIP file'
+
+    Step 'paste'
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $bitmap = New-Object Drawing.Bitmap 40, 30
+    [Windows.Forms.Clipboard]::SetImage($bitmap)
+    Invoke-Script 'Import-to-WSL.ps1' @('-Clipboard')
+    $pasted = [Windows.Forms.Clipboard]::GetText()
+    Confirm-That ($pasted -match '^/home/claude/Downloads/Imports/\S+/screenshot-\S+\.png$') "the clipboard holds the new path: $pasted"
+    $kind = (& wsl.exe -d Claude-WSL -u claude --exec /usr/bin/file $pasted) -join ''
+    Confirm-That ($kind -like '*PNG image data, 40 x 30*') 'the image is readable'
+    Invoke-Script 'Manage-Projects.ps1' @('-Action', 'Clean', '-Yes')
+
+    Step 'forward a development server'
+    $serve = Start-Process -FilePath wsl.exe -PassThru -WindowStyle Hidden -ArgumentList '-d Claude-WSL -u root --exec /usr/sbin/ip netns exec claude-work /usr/bin/python3 -m http.server 5173 --bind 127.0.0.1 --directory /etc/claude-workspace'
+    $forward = Start-Process -FilePath node.exe -PassThru -WindowStyle Hidden -ArgumentList ('"' + (Join-Path $root 'outputs/Forward-Port.cjs') + '" 5173')
+    try {
+        Start-Sleep -Seconds 4
+        $page = (Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:5173/' -TimeoutSec 20).Content
+        Confirm-That ($page -match 'network.nft') 'Windows opens the page'
+        $listening = @(Get-NetTCPConnection -State Listen -LocalPort 5173).LocalAddress
+        Confirm-That ("$listening" -eq '127.0.0.1') 'only this computer can reach it'
+    } finally { $forward, $serve | Stop-Process -Force -ErrorAction SilentlyContinue }
+
     Step 'applications'
     Invoke-Launcher 'InstallApps'
     Invoke-Launcher 'Claude' @('--version')
+    $status = (& cmd.exe /d /c "`"$(Join-Path $root 'Claude-WSL.cmd')`" status") -join ''
+    Confirm-That ($status -match [regex]::Escape($public)) "status: $status"
+    $version = (& cmd.exe /d /c "`"$(Join-Path $root 'Claude-WSL.cmd')`" code `"demo app`" --version") -join ''
+    Confirm-That ($version -match 'Claude Code') "code PROJECT --version: $version"
+
+    if ($Add) {
+        Step 'update everything'
+        Invoke-Script 'Start-WSL-Maintenance.ps1' @('-Mode', 'UpdateApps')
+        $left = (& wsl.exe -d Claude-WSL -u root --exec /usr/bin/apt-get -s upgrade) -match '^Inst .*-security'
+        Confirm-That (!$left) "no security update is left $left"
+    }
 
     if ($Add) {
         Step 'add components to the running installation'

@@ -17,7 +17,9 @@ from urllib.parse import urlsplit
 
 STATE = Path('/run/claude-egress-guard')
 PIN = Path('/etc/claude-workspace/expected-egress-ip')
-ENDPOINTS = ('https://api.ipify.org', 'https://ipv4.icanhazip.com')
+# Two sites are asked at a time. The third one steps in when one of them does not answer.
+ENDPOINTS = ('https://api.ipify.org', 'https://ipv4.icanhazip.com', 'https://checkip.amazonaws.com')
+REQUIRED = 2
 SELF = '/usr/local/sbin/claude-egress-guard'
 
 def read_pin():
@@ -197,7 +199,7 @@ def probe(gateway):
                 worker.stdout.close()
             WORKERS.clear()
             worker_context = context
-    def one(url):
+    def one(url, patience=4):
         if len(sys.argv) > 1 and sys.argv[1] == 'monitor':
             worker = WORKERS.get(url)
             if worker is None or worker.poll() is not None:
@@ -210,7 +212,7 @@ def probe(gateway):
             try:
                 worker.stdin.write('query\n')
                 worker.stdin.flush()
-                if not select.select([worker.stdout], [], [], 4)[0]:
+                if not select.select([worker.stdout], [], [], patience)[0]:
                     raise TimeoutError()
                 return json.loads(worker.stdout.readline())
             except Exception as error:
@@ -229,9 +231,24 @@ def probe(gateway):
         return {'endpoint': url, 'ip': value, 'ok': value == EXPECTED,
                 'error': None if value == EXPECTED else ('unexpected_ip' if value else 'unreachable'),
                 'curl_exit': result.returncode}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(one, ENDPOINTS))
-    return all(item['ok'] for item in results), results
+    # Sites that answered last time come first, so a site that is down is not waited for again.
+    answered = {p.get('endpoint') for p in read_status().get('probes', []) if p.get('ip')}
+    order = sorted(ENDPOINTS, key=lambda url: url not in answered) if answered else list(ENDPOINTS)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(ENDPOINTS)) as pool:
+        asked = [pool.submit(one, url) for url in order[:REQUIRED]]
+        # Do not wait for the full timeout: a round must end well before the 12 second lease.
+        done, late = concurrent.futures.wait(asked, timeout=2)
+        if late or not all(item.result()['ok'] for item in done):
+            asked.append(pool.submit(one, order[REQUIRED], 3))
+        return [item.result() for item in asked]
+
+def wrong_address(results):
+    return any(is_ipv4(p.get('ip')) and p['ip'] != EXPECTED for p in results)
+
+def verdict(results):
+    """Two different sites confirm the address and none of them saw another one."""
+    good = {p.get('endpoint') for p in results if p.get('ok') and p.get('ip') == EXPECTED}
+    return len(good & set(ENDPOINTS)) >= REQUIRED and not wrong_address(results)
 
 def monitor_alive():
     try:
@@ -266,10 +283,45 @@ AUTO_RECOVERY_CHECKS = 3
 
 def is_ipv4(value):
     try:
-        ipaddress.IPv4Address(value)
+        ipaddress.IPv4Address(value or '')
         return True
     except ValueError:
         return False
+
+def lease_active():
+    return 'elements' in call(['/usr/sbin/nft', 'list', 'set', 'inet', 'claude_egress',
+                               'application_lease']).stdout
+
+def supervised(status, gateway):
+    """The monitor keeps this open gate verified, so another start must not disturb it.
+
+    That includes its one retry after a missed check, when the lease may already have expired."""
+    return bool(status.get('open') and status.get('gateway') == gateway
+                and status.get('expected_ip') == EXPECTED
+                and 0 <= time.time() - status.get('checked_at', 0) < 12
+                and monitor_alive())
+
+def explain(status):
+    """One line for people: the state, its cause and what to do."""
+    probes = status.get('probes', [])
+    others = sorted({p['ip'] for p in probes if is_ipv4(p.get('ip')) and p['ip'] != EXPECTED})
+    silent = [urlsplit(p['endpoint']).hostname for p in probes if not p.get('ip')]
+    if status.get('open'):
+        if monitor_alive() and lease_active():
+            return f'网络正常，固定 IP：{EXPECTED}'
+        return '网络已断开：出口守卫没有运行。请打开 Claude-WSL 界面，点“恢复网络”。'
+    if EXPECTED == 'unconfigured':
+        return '网络已断开：还没有设置固定 IP。请在 Claude-WSL 界面填写。'
+    reason = status.get('reason')
+    if reason == 'manual_close':
+        return '网络已断开：之前手动断网了。请在 Claude-WSL 界面点“恢复网络”。'
+    if others:
+        return (f'网络已断开：网站看到的 IP 是 {"、".join(others)}，预期是 {EXPECTED}。'
+                '请在 Claude-WSL 界面检查代理和固定 IP，再点“保存并应用”。')
+    if silent:
+        return (f'网络已断开：检测站点没有响应（{"、".join(silent)}）。代理可能不通。'
+                '恢复后会自动联网；一直不恢复，请在 Claude-WSL 界面检查代理。')
+    return '网络已断开：等待核验固定 IP。请在 Claude-WSL 界面点“恢复网络”。'
 
 def recovery_decision(previous, gateway, ok, resume, now, unanswered=False):
     same_policy = previous.get('gateway') == gateway and previous.get('expected_ip') == EXPECTED
@@ -303,21 +355,13 @@ def recovery_decision(previous, gateway, ok, resume, now, unanswered=False):
 def evaluate(resume=False):
     gateway = (STATE / 'gateway').read_text().strip()
     previous = read_status()
-    cached = previous.get('probes', [])
-    fresh = time.time() - previous.get('checked_at', 0) < 4
-    valid_cached = (len(cached) == 2 and {p.get('endpoint') for p in cached} == set(ENDPOINTS)
-                    and all(p.get('ok') and p.get('ip') == EXPECTED for p in cached))
-    if resume and fresh and valid_cached and monitor_alive():
-        ok, results = True, cached
-    else:
-        ok, results = probe(gateway)
-    # Auto-recovery never uses cached probes; validate both destinations and IPs.
-    ok = bool(ok and len(results) == 2
-              and {p.get('endpoint') for p in results} == set(ENDPOINTS)
-              and all(p.get('ok') and p.get('ip') == EXPECTED for p in results))
+    if resume and supervised(previous, gateway):
+        return previous
+    results = probe(gateway)
+    ok = verdict(results)
     opened, eligible, successes, reason, recovered = recovery_decision(
         previous, gateway, ok, resume, time.time(),
-        unanswered=not ok and not any(is_ipv4(p.get('ip')) and p['ip'] != EXPECTED for p in results))
+        unanswered=not ok and not wrong_address(results))
     if opened and ok:
         # A timed kernel lease also closes the gate if this monitor dies.
         nft(f'flush set inet claude_egress application_lease\n'
@@ -349,6 +393,8 @@ if action == 'status':
     status['kernel_lease'] = call(['/usr/sbin/nft', 'list', 'set', 'inet', 'claude_egress',
                                  'application_lease']).stdout
     print(json.dumps(status))
+elif action == 'explain':
+    print(explain(read_status()))
 elif action == 'monitor':
     singleton = (STATE / 'monitor.lock').open('a')
     try:
@@ -480,4 +526,4 @@ elif action == 'close':
     with Lock():
         close_gate(sys.argv[2] if len(sys.argv) > 2 else 'manual_close')
 else:
-    raise SystemExit('Expected boot, ensure, resume, set-exit, close, remove, monitor or status.')
+    raise SystemExit('Expected boot, ensure, resume, set-exit, close, remove, monitor, explain or status.')

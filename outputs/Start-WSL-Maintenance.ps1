@@ -22,22 +22,7 @@ if os.geteuid() != 0: raise SystemExit('Expected maintenance root')
 with socket.create_connection(('127.0.0.1',3128),timeout=5): pass
 print(json.dumps({'root':True,'work_namespace':True,'proxy_listener':True}))
 '@) }
-    'UpdateApps' { @('/bin/bash','--noprofile','--norc','-c',@'
-set -euo pipefail
-if pgrep -x claude-desktop >/dev/null || pgrep -x ChatGPT >/dev/null; then
-    printf 'Save your work and close Linux Claude Desktop and ChatGPT/Codex Desktop, then retry.\n' >&2
-    exit 3
-fi
-apt-get -o APT::Update::Error-Mode=any update
-holds=$(apt-mark showhold)
-held=()
-while IFS= read -r pkg; do
-    case $pkg in chatgpt|claude-desktop) held+=($pkg);; esac
-done <<< $holds
-trap 'if ((${#held[@]})); then apt-mark hold ${held[@]} >/dev/null; fi' EXIT
-printf 'Updating the two selected apps, including held versions. Existing holds will be restored.\n'
-apt-get --only-upgrade --allow-change-held-packages install chatgpt claude-desktop
-'@) }
+    'UpdateApps' { @('/usr/local/sbin/claude-update-apps') }
 }
 # Keep multiline native arguments LF-only even after a Windows editor saves the file.
 if ($Mode -ne 'Shell') { $command[-1] = $command[-1].Replace([string][char]13, '') }

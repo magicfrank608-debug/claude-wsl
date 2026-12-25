@@ -7,7 +7,7 @@ Claude Code / 浏览器 → 只有回环的网络空间 → 出口守卫 → 订
 ```
 
 - **隔离**：程序所在的网络空间没有外网网卡，绕不过代理，也看不到 Windows 磁盘。
-- **守卫**：每 5 秒从两个站点核对出口 IP。地址不符立即断网，连续两次无响应也断网。守卫本身停止后，内核会在 12 秒内自动断网。
+- **守卫**：每 5 秒从两个站点核对出口 IP，其中一个没响应时由第三个站点顶上。地址不符立即断网，连续两次凑不齐两个正确答复也断网。守卫本身停止后，内核会在 12 秒内自动断网。
 - **控制面板**：配置代理和固定 IP、查看状态、一键断网。
 
 ## 安装
@@ -22,10 +22,16 @@ Claude Code / 浏览器 → 只有回环的网络空间 → 出口守卫 → 订
 
 其余自动完成：下载 Ubuntu、安装 Linux 环境、核验固定 IP、安装 Claude。装好后点“启动 Claude Code”，第一次使用需要登录。缺少 WSL 时，界面上会出现“自动安装 WSL”按钮。
 
-## 从旧版更新
+## 更新
 
-1. 下载上面的压缩包，解压并**覆盖**原来的文件夹。代理设置会保留。
-2. 双击 `Claude-WSL.cmd`，点“**更新**”。
+界面打开时会自动检查新版本，也可以点右上方的“检查更新”。
+
+1. 点“**更新程序**”。界面会下载新版、替换程序文件并自动刷新。代理设置会保留，正在运行的 Claude 不受影响。
+2. 界面提示时，再点“**更新 Linux 环境**”。这一步会关闭 Claude-WSL 里正在运行的程序，请先保存工作。
+
+旧版没有这个按钮的，下载上面的压缩包，解压并**覆盖**原来的文件夹，双击 `Claude-WSL.cmd` 后点“更新”。以后就能在界面里更新。
+
+Ubuntu 安全补丁、Node.js、Firefox 和 Claude Desktop 用 `.\Claude-WSL update` 更新，结束时会列出新旧版本。Claude Code 会自己更新。
 
 想彻底重来，就点“删除并重新安装”。它会先备份项目、Claude 登录状态、Git 和 SSH 设置，装好后自动恢复，其他文件会丢失。它还会关闭所有 WSL 程序，包括 Docker Desktop。备份在 `%LOCALAPPDATA%\Claude-WSL-Backup`，里面有登录信息，确认没问题后请自行删除。
 
@@ -41,6 +47,7 @@ Claude Code / 浏览器 → 只有回环的网络空间 → 出口守卫 → 订
 | `gui` | Claude Desktop、Firefox、文件管理器、中文输入法 |
 | `desktop` | 独立的 Xfce 桌面，可经 RDP 在本机或 Tailscale 远程使用 |
 | `ssh` | 隔离环境内的 SSH 服务，供 Windows 上的 Cursor 或 T3 Code 接入 |
+| `devtools` | C/C++ 编译器、make 和 pip。部分 npm、Python 包安装时需要 |
 | `apps` | Cursor、Codex、ChatGPT、Devin、Chrome 的软件源和隔离启动器 |
 | `android` | 把安卓模拟器或设备接入同一出口 |
 | `devdata` | MySQL、Redis、MinIO 的启动脚本。程序文件只在离线发布包中 |
@@ -48,6 +55,25 @@ Claude Code / 浏览器 → 只有回环的网络空间 → 出口守卫 → 订
 ## 命令行（可选）
 
 界面能做的事也可以用命令完成，在 PowerShell 里运行 `.\Claude-WSL help` 查看。例如 `.\Claude-WSL code` 启动 Claude Code，`.\Claude-WSL maintenance` 打开经过固定出口的 root 终端。
+
+### 日常使用
+
+| 想做的事 | 命令 |
+| --- | --- |
+| 在某个项目里启动，或继续上次的对话 | `.\Claude-WSL code my-app`、`.\Claude-WSL code my-app --continue` |
+| 把 Windows 上的项目放进 `projects` | `.\Claude-WSL import-project`。跳过 `node_modules` 等可重新生成的目录 |
+| 把截图或复制的文件交给 Claude Code | `.\Claude-WSL paste`，再到 Claude Code 里粘贴路径 |
+| 把项目导出成 ZIP | `.\Claude-WSL export my-app`，保存在 Windows 的“下载”文件夹 |
+| 在 Windows 浏览器打开开发服务 | `.\Claude-WSL forward 5173`，再打开 `http://localhost:5173` |
+| 查看断网原因 | `.\Claude-WSL status`。Claude Code 的状态栏也会显示 |
+| 安装系统软件包 | `.\Claude-WSL maintenance`，再运行 `apt-get install maven` |
+| 清理以前导入的文件 | `.\Claude-WSL clean-imports` |
+
+**关掉窗口后让任务继续**：运行 `.\Claude-WSL shell`，用 `tmux new -s my-app` 开一个会话，在里面运行 `claude`。关掉窗口后，再打开 `shell` 运行 `tmux attach -t my-app` 就能接回来。“全部停止”和重启电脑仍会结束任务。
+
+**网络规则**：里面只有回环网卡，所有流量都走 `http://127.0.0.1:3128`。git、SSH、npm、Maven、Gradle 和 Node 的 `fetch` 已经设置好，不认代理的程序会提示“Network is unreachable”。开发服务在外面打不开也是隔离的结果，请用上面的 `forward`。
+
+**时区**：默认是 UTC。要修改，在 `maintenance` 里运行 `echo Asia/Tokyo > /etc/claude-workspace/timezone`，新开的窗口生效。
 
 手动断网后，保护不会自行解除。点“恢复网络”，或启动任一程序，会重新核验并放行。
 
@@ -79,6 +105,7 @@ Claude Code / 浏览器 → 只有回环的网络空间 → 出口守卫 → 订
 ```sh
 node --test work/tests/test-panel.cjs
 node work/tests/test-mihomo.cjs /path/to/mihomo
+python3 work/tests/test-import.py
 docker run --rm --privileged -v "$PWD:/src:ro" ubuntu:24.04 bash /src/work/tests/guest-e2e.sh
 ```
 

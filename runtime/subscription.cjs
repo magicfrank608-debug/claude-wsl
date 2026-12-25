@@ -116,7 +116,8 @@ async function refresh(dir, exe, fallback) {
   const missing = wanted.find(name => ![...found.nodes, ...found.groups].some(n => n.name === name));
   if (missing) throw new Error(`新的订阅里没有“${missing}”，已保留原来的节点。请重新选择。`);
   const file = fileName(content);
-  fs.writeFileSync(path.join(dir, file), content, { mode: 0o600 });
+  // A running mihomo watches this file and would start all its checks again.
+  if (!fs.existsSync(path.join(dir, file))) fs.writeFileSync(path.join(dir, file), content, { mode: 0o600 });
   const temp = path.join(dir, INFO + '.new');
   fs.writeFileSync(temp, JSON.stringify({ ...info, file, updatedAt: Date.now() }, null, 2), { mode: 0o600 });
   fs.renameSync(temp, path.join(dir, INFO));

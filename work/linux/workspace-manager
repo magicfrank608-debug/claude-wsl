@@ -8,7 +8,10 @@ action=${1:?Expected init, run, shell, browser or admin}
 gateway=${2:?Expected Windows WSL gateway IPv4}
 shift 2
 python3 -c 'import ipaddress,sys; ipaddress.IPv4Address(sys.argv[1])' "$gateway"
-/usr/local/sbin/claude-egress-guard ensure "$gateway" >/dev/null
+/usr/local/sbin/claude-egress-guard ensure "$gateway" >/dev/null || {
+    /usr/local/sbin/claude-egress-guard explain >&2
+    exit 1
+}
 install -d -m 0750 -o root -g claude "$state"
 install -d -m 0700 -o claude -g claude "$state/input-method"
 exec 9>"$state/manager.lock"
@@ -108,8 +111,19 @@ case "$action" in
             'source /etc/claude-workspace/profile.sh; exec "$@"' admin "$@"
         ;;
     run|shell|browser)
-        if [[ "$action" == shell ]]; then set -- /bin/bash --login "$@"; fi
+        # The status of the last typed command is not a failure of the shell.
+        if [[ "$action" == shell ]]; then set -- /bin/bash -c '/bin/bash --login "$@"; exit 0' shell "$@"; fi
         if [[ "$action" == browser ]]; then set -- /usr/local/bin/claude-browser "$@"; fi
+        needed=$1
+        case "$1" in
+            /usr/local/bin/claude-code) needed=/home/claude/.local/bin/claude ;;
+            /usr/local/bin/claude-browser) needed=/opt/firefox/firefox ;;
+            /usr/local/bin/claude-desktop) needed=/usr/bin/claude-desktop ;;
+        esac
+        if [[ "$needed" == /* && ! -x "$needed" ]]; then
+            printf '这个应用还没有安装（%s）。请在 Claude-WSL 界面点“重新安装应用”，或运行 .\\Claude-WSL install-apps。\n' "$needed" >&2
+            exit 1
+        fi
         exec ip netns exec "$namespace" unshare --mount --fork \
             /bin/bash -c '
                 mount --make-rprivate /

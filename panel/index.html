@@ -10,7 +10,7 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Segoe UI","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
 main{max-width:860px;margin:0 auto;padding:28px 20px 60px}
-h1{font-size:17px;margin:0 0 16px;font-weight:600}
+h1{font-size:17px;margin:0 0 16px;font-weight:600}h1 span{font-weight:400;margin:0 6px}h1 button{font-weight:400}
 h2{font-size:17px;margin:0}
 section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:20px;margin-bottom:16px}
 p{margin:0}.dim{color:var(--dim);font-size:13.5px}
@@ -55,7 +55,11 @@ dialog::backdrop{background:#0008}dialog p{margin:10px 0}
 </head>
 <body>
 <main>
-<h1>Claude-WSL</h1>
+<h1>Claude-WSL <span id="version" class="dim"></span> <button type="button" class="small" id="check">检查更新</button></h1>
+
+<section id="news" hidden>
+  <div class="head"><div><p id="newsText"></p><p class="dim" id="newsHint"></p></div><button type="button" class="main" id="newsGo"></button></div>
+</section>
 
 <section aria-labelledby="verdict">
   <div class="head">
@@ -191,6 +195,9 @@ function verdict(text, kind, why = '') { $('verdict').textContent = text; $('ver
 function probeText(p) { return new URL(p.endpoint).hostname + '：' + (p.ip || '无响应') + (p.ok ? '' : '（不符）'); }
 
 function showStatus(s) {
+  // Another version answers after an update.
+  if (running !== undefined && running !== (s.version ?? null)) return location.reload();
+  running = s.version ?? null;
   const g = s.guard, rows = [];
   if (s.distro === 'missing') verdict('还没有安装', 'wait', '填好订阅和固定 IP，选择安装内容，然后点“开始安装”。');
   else if (s.distro === 'busy') verdict('正在' + s.job.title, 'wait', '请保持这个页面和黑色窗口打开。');
@@ -249,6 +256,7 @@ function buttons(s = last) {
   $('close').disabled = $('stop').disabled = locked || s.distro !== 'running';
   $('install').disabled = $('update').disabled = $('reinstall').disabled = locked || !env || !ready();
   $('apps').disabled = locked || !s.protected;
+  $('newsGo').disabled = $('check').disabled = locked;
   $('subLoad').disabled = $('verge').disabled = $('pick').disabled = $('subUpdate').disabled = locked;
   $('launch').hidden = !there;
   for (const b of $('launch').children) b.disabled = locked;
@@ -321,7 +329,8 @@ const ready = () => env.checks.every(c => c.ok || c.later);
 const REPAIR = { 'WSL 2': ['wsl', '自动安装 WSL'], 'WSL 网络模式': ['nat', '改为 NAT 模式'] };
 const LAUNCH = [
   ['code', '启动 Claude Code', 'core', 'main'], ['desktop', 'Claude Desktop', 'gui'], ['browser', '浏览器', 'gui'], ['files', '文件管理器', 'gui'],
-  ['trial', 'Xfce 桌面', 'desktop'], ['import-files', '导入文件', 'core'], ['import-folder', '导入文件夹', 'core'],
+  ['trial', 'Xfce 桌面', 'desktop'], ['import-project', '导入项目', 'core'], ['import-files', '导入文件', 'core'], ['import-folder', '导入文件夹', 'core'],
+  ['paste', '粘贴截图或文件', 'core'], ['export', '导出项目', 'core'],
 ];
 function button(text, kind, action) {
   const b = document.createElement('button');
@@ -341,6 +350,7 @@ async function loadEnvironment() {
     }));
     return row;
   }));
+  showUpdate();
   const have = env.installed, fresh = env.distro === 'missing';
   $('partsHint').textContent = fresh ? '不确定就保持默认，以后随时可以添加。' : have ? '勾选要添加的内容，再点“更新”。已安装的内容会一起更新。' : '这是旧版安装的环境。点“更新”会升级并识别已有内容。';
   $('parts').replaceChildren(...env.components.filter(c => !c.offline || have?.includes(c.name)).map(c => {
@@ -354,7 +364,7 @@ async function loadEnvironment() {
     return label;
   }));
   $('launch').replaceChildren(...LAUNCH.filter(l => !have ? l[2] === 'core' : have.includes(l[2])).map(([name, text, , kind]) => button(text, kind || '', async () => {
-    if ((await act('open', { name }))?.ok) say(name.startsWith('import') ? '请在弹出的窗口中选择。导入后的位置会显示在那个窗口里。' : '正在打开，第一次可能需要半分钟。', 'ok');
+    if ((await act('open', { name }))?.ok) say(name === 'paste' || name === 'export' ? '请看弹出的窗口。' : name.startsWith('import') ? '请在弹出的窗口中选择。导入后的位置会显示在那个窗口里。' : '正在打开，第一次可能需要半分钟。', 'ok');
   })));
   buttons();
 }
@@ -376,6 +386,31 @@ async function setup(mode, extra = {}) {
 }
 $('install').onclick = () => setup('install');
 $('update').onclick = () => { if (confirm('更新会关闭 Claude-WSL 里正在运行的程序，请先保存工作。继续？')) setup('update'); };
+// ---- new versions of this program, then of the Linux files
+let update = null, running;
+function showUpdate() {
+  const v = update?.version;
+  $('version').textContent = v ? '版本 ' + v.date : '';
+  const program = update?.available && !update.clone, linux = !program && env?.guestOutdated && env.distro !== 'missing';
+  $('news').hidden = !program && !linux;
+  $('newsText').textContent = program ? `有新版本（${update.latest.date}）` : '还差一步：更新 Linux 环境';
+  $('newsHint').textContent = program ? '代理设置和 Linux 里的文件都会保留，正在运行的 Claude 不受影响。' : '程序已是新版，Linux 里还是旧版。更新会关闭 Claude-WSL 里正在运行的程序，请先保存工作。';
+  $('newsGo').textContent = program ? '更新程序' : '更新 Linux 环境';
+  $('newsGo').onclick = program ? async () => {
+    const r = await act('update-project');
+    if (r) r.ok ? say('更新完成，正在重新打开界面……', 'wait') : say(r.steps.at(-1).detail, 'bad');
+  } : () => $('update').click();
+}
+async function loadUpdate(now) {
+  try { update = now ? await api('update-check', {}) : await api('update'); } catch (e) { if (now) say(e.message, 'bad'); return; }
+  showUpdate();
+  if (!now) return;
+  if (update.error) say(update.error, 'wait');
+  else if (update.clone) say('这份程序是用 Git 克隆的，请运行 git pull 更新。', 'wait');
+  else if (!update.version) say('无法识别当前版本。请重新下载一次压缩包并覆盖，以后就能在这里更新。', 'wait');
+  else if (!update.available) say('已经是最新版本。', 'ok');
+}
+$('check').onclick = () => loadUpdate(true);
 $('apps').onclick = () => act('apps');
 $('shortcut').onclick = async () => { if ((await act('shortcut'))?.ok) say('桌面上已有“Claude-WSL”图标，以后双击它打开。', 'ok'); };
 $('reinstall').onclick = async () => { if (!await loaded() || !input()) return; $('askOk').checked = false; $('askYes').disabled = true; $('ask').showModal(); };
@@ -504,6 +539,7 @@ form.onsubmit = async e => {
 loadConfig().catch(e => say(e.message, 'bad'));
 poll(); setInterval(() => { if (last?.job?.running) poll(); }, 1000); setInterval(poll, 5000);
 loadEnvironment();
+loadUpdate();
 document.addEventListener('visibilitychange', poll);
 </script>
 </body>

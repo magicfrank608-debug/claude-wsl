@@ -15,9 +15,11 @@
       "iproute2",
       "jq",
       "nftables",
+      "openssh-client",
       "procps",
       "python3-venv",
       "socat",
+      "tmux",
       "xz-utils"
     ]
   },
@@ -105,6 +107,17 @@
       "x11-utils",
       "xdotool",
       "xvfb"
+    ]
+  },
+  "devtools": {
+    "label": "编译工具",
+    "about": "C/C++ 编译器、make 和 pip。安装部分 npm 或 Python 包时需要。",
+    "requires": [
+      "core"
+    ],
+    "packages": [
+      "build-essential",
+      "python3-pip"
     ]
   },
   "android": {
