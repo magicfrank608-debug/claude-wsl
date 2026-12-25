@@ -54,7 +54,8 @@ function Get-NetTCPConnection {
     if ($foreign) { [pscustomobject]@{OwningProcess=$PID; LocalAddress=$gateway}; return }
     foreach ($p in Get-FixtureProxies) {
         $bound = Join-Path $private ('listener-' + $p.Id)
-        if ([IO.File]::Exists($bound)) {
+        # Windows reuses process numbers, so a marker older than the process belongs to an earlier one.
+        if ([IO.File]::Exists($bound) -and [IO.File]::GetLastWriteTimeUtc($bound) -ge $p.StartTime.ToUniversalTime()) {
             [pscustomobject]@{OwningProcess=$p.Id; LocalAddress=[IO.File]::ReadAllText($bound)}
         }
     }
@@ -129,7 +130,12 @@ class ProxyDouble {
         string config = File.ReadAllText(args[Array.IndexOf(args, "-f") + 1]);
         string ip = Regex.Match(config, @"""bind-address""\s*:\s*""([^""]+)""").Groups[1].Value;
         if (File.Exists(Path.Combine(dir, "wrong-address"))) ip = "192.0.2.254";
-        File.WriteAllText(Path.Combine(dir, "listener-" + Process.GetCurrentProcess().Id), ip);
+        // In one step, so that the launcher never reads a half-written marker.
+        string marker = Path.Combine(dir, "listener-" + Process.GetCurrentProcess().Id);
+        string part = Path.Combine(dir, "part-" + Process.GetCurrentProcess().Id);
+        File.WriteAllText(part, ip);
+        File.Delete(marker);
+        File.Move(part, marker);
         Thread.Sleep(Timeout.Infinite);
         return 0;
     }
