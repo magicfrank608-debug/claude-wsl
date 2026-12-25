@@ -22,7 +22,8 @@
     "panel/system.cjs",
     "runtime/distro/shortcut.ico",
     "runtime/prepare-proxy.cjs",
-    "runtime/proxy/mihomo.exe"
+    "runtime/proxy/mihomo.exe",
+    "runtime/subscription.cjs"
   ],
   "host": [
     "Initialize-ProxyInputs.ps1",

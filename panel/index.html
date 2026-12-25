@@ -46,6 +46,8 @@ pre{font:12.5px/1.5 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhe
 dialog{max-width:520px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);padding:22px}
 dialog::backdrop{background:#0008}dialog p{margin:10px 0}
 .check{display:flex;gap:10px;color:var(--ink);font-size:15px;margin:14px 0}.check input{width:18px;height:18px;margin:3px 0 0;flex:none}
+.row{display:flex;gap:10px;align-items:end}.row label{flex:1}.row button{height:40px;white-space:nowrap}
+.check small{display:block;color:var(--dim);font-size:13.5px}
 .end{justify-content:flex-end}.gap{margin-top:14px}
 [hidden]{display:none!important}
 @media(max-width:600px){label,label.wide{grid-column:1/-1}}
@@ -79,24 +81,38 @@ dialog::backdrop{background:#0008}dialog p{margin:10px 0}
 
 <form id="form" novalidate>
 <section>
-  <h2>固定 IP</h2>
-  <p class="dim">填写供应商给你的代理。Claude 的所有流量都从这里出去。</p>
-  <div class="grid">
+  <h2>代理订阅</h2>
+  <p class="dim">和 Clash Verge 里用的是同一种订阅链接，在机场网站上复制。</p>
+  <div id="subEdit">
+    <div class="row gap"><label>订阅链接<input id="subUrl" autocomplete="off" spellcheck="false" placeholder="https://"></label><button type="button" id="subLoad">读取订阅</button></div>
+  </div>
+  <div id="subInfo" hidden>
+    <div class="head gap"><p id="subText"></p><div class="actions"><button type="button" class="small" id="subUpdate">更新节点</button><button type="button" class="small" id="subChange">更换链接</button><button type="button" class="small" id="subRemove">移除</button></div></div>
+    <label class="gap" id="subNodeRow">使用的节点<select id="subNode"></select></label>
+  </div>
+  <details id="chain"><summary>没有订阅？手动填写节点</summary>
+    <p class="dim">可以填多个，前一个不可用时自动换下一个。固定 IP 能直接连上时，这里可以不填。</p>
+    <div id="nodes"></div>
+    <div class="actions gap"><button type="button" id="add">添加节点</button></div>
+  </details>
+</section>
+<section>
+  <h2>固定 IP（最终出口）</h2>
+  <p class="dim" id="route"></p>
+  <label class="check"><input type="radio" name="exitKind" value="proxy" checked><span>我单独买了固定 IP 代理<small>例如静态住宅 IP，供应商会给地址、端口、用户名和密码。</small></span></label>
+  <label class="check"><input type="radio" name="exitKind" value="subscription"><span>订阅里有一个节点就是固定 IP<small>不经过其他代理，直接用这个节点作为最终出口。</small></span></label>
+  <div class="grid" id="exitProxy">
     <label class="full">快速填写：粘贴供应商给的整串信息，会自动拆开<input id="paste" autocomplete="off" spellcheck="false" placeholder="例如 203.0.113.8:1080:用户名:密码"></label>
-    <label class="wide">代理服务器 IP<input name="xServer" inputmode="decimal" autocomplete="off"></label>
+    <label class="wide">代理地址（IP）<input name="xServer" inputmode="decimal" autocomplete="off"></label>
     <label class="wide">端口<input name="xPort" inputmode="numeric" autocomplete="off"></label>
     <label class="wide">用户名（没有则留空）<input name="xUser" autocomplete="off"></label>
     <label class="wide">密码<input name="xPass" type="password" autocomplete="new-password"></label>
     <label class="wide">类型<select name="xType"><option value="socks5">SOCKS5</option><option value="http">HTTP</option></select></label>
-    <label class="wide">固定 IP（网站看到的地址）<input name="egress" inputmode="decimal" autocomplete="off"></label>
   </div>
-  <p class="dim">多数供应商的固定 IP 就是代理服务器 IP。两者不同时，以供应商说明为准。实际 IP 与这里不一致会自动断网。</p>
-  <details id="chain"><summary>中转代理（可选）。直连不上固定 IP 时才需要</summary>
-    <p class="dim">流量先经过中转代理，再到固定 IP。可以填多个，前一个不可用时自动换下一个。</p>
-    <div id="nodes"></div>
-    <div class="actions gap"><button type="button" id="add">添加中转代理</button></div>
-  </details>
-  <div class="actions" id="proxyActions" hidden><button class="main" id="apply">保存并应用</button></div>
+  <label class="gap" id="exitNodeRow" hidden>固定 IP 节点<select id="exitNode"></select></label>
+  <label class="gap">最终出口 IP（网站看到的地址）<input name="egress" inputmode="decimal" autocomplete="off"></label>
+  <p class="dim">单独买的固定 IP，通常就是上面的代理地址。每 5 秒核对一次，实际出口与这里不一致会立即断网。</p>
+  <div class="actions gap" id="proxyActions" hidden><button class="main" id="apply">保存并应用</button></div>
 </section>
 <section>
   <h2>安装内容</h2>
@@ -154,7 +170,7 @@ const REASONS = {
   exit_changed: '出口 IP 刚更换，等待核验。', check_unanswered: '有一次检测没有响应，正在重试。', invalid_proxy_configuration: '代理配置无效或启动失败。',
   monitor_error: '守卫监控出错，点“恢复网络”重试。', preflight_error: '启动前检查出错，点“恢复网络”重试。',
 };
-let busy = false, dead = false, egressTouched = false, env = null, setupSeen = false;
+let busy = false, dead = false, egressTouched = false, env = null, setupSeen = false, sub = null, wantedNode = '', wantedExit = '';
 
 async function api(name, data) {
   const r = await fetch('/api/' + name, { method: data ? 'POST' : 'GET', headers: { 'X-Panel-Token': token }, body: data && JSON.stringify(data) });
@@ -163,13 +179,18 @@ async function api(name, data) {
   return j;
 }
 const time = s => s ? new Date(s * 1000).toLocaleString('zh-CN', { hour12: false }) : '';
-function say(text, kind = '') { $('message').textContent = text; $('message').className = kind; }
+let hide;
+function say(text, kind = '') {
+  $('message').textContent = text; $('message').className = kind;
+  clearTimeout(hide);
+  if (kind === 'ok') hide = setTimeout(() => say(''), 6000);
+}
 function verdict(text, kind, why = '') { $('verdict').textContent = text; $('verdict').className = kind; $('why').textContent = why; }
 function probeText(p) { return new URL(p.endpoint).hostname + '：' + (p.ip || '无响应') + (p.ok ? '' : '（不符）'); }
 
 function showStatus(s) {
   const g = s.guard, rows = [];
-  if (s.distro === 'missing') verdict('还没有安装', 'wait', '填好下面的固定 IP，选择安装内容，然后点“开始安装”。');
+  if (s.distro === 'missing') verdict('还没有安装', 'wait', '填好订阅和固定 IP，选择安装内容，然后点“开始安装”。');
   else if (s.distro === 'busy') verdict('正在' + s.job.title, 'wait', '请保持这个页面和黑色窗口打开。');
   else if (s.distro === 'stopped') verdict('未运行', 'wait', '点“恢复网络”启动并核验固定 IP。');
   else if (!g) verdict('无法读取守卫状态', 'bad', s.guardError || '');
@@ -226,9 +247,57 @@ function buttons(s = last) {
   $('close').disabled = $('stop').disabled = locked || s.distro !== 'running';
   $('install').disabled = $('update').disabled = $('reinstall').disabled = locked || !env || !ready();
   $('apps').disabled = locked || !s.protected;
+  $('subLoad').disabled = $('subUpdate').disabled = locked;
   $('launch').hidden = !there;
   for (const b of $('launch').children) b.disabled = locked;
 }
+
+// ---- subscription. sub: { host, saved, nodes }
+function fill(select, first, nodes, wanted) {
+  const names = nodes?.map(n => n.name) ?? [];
+  if (wanted && !names.includes(wanted)) names.unshift(wanted);
+  select.replaceChildren(new Option(first, ''), ...names.map(n => new Option(n, n)));
+  select.value = wanted;
+}
+function showSubscription(editing = false) {
+  $('subEdit').hidden = Boolean(sub) && !editing;
+  $('subInfo').hidden = !sub || editing;
+  $('chain').hidden = Boolean(sub);
+  $('subUpdate').hidden = !sub?.saved;
+  if (sub) {
+    $('subText').textContent = sub.host + (sub.nodes ? `，${sub.nodes.length} 个节点` : '') + (sub.saved ? '' : '。还没有保存');
+    fill($('subNode'), '自动选择最快的节点（推荐）', sub.nodes, wantedNode);
+    fill($('exitNode'), '请选择', sub.nodes, wantedExit);
+  }
+  exitKind();
+}
+const kind = () => F.exitKind.value;
+function exitKind() {
+  const node = kind() === 'subscription';
+  $('exitProxy').hidden = node; $('exitNodeRow').hidden = !node; $('subNodeRow').hidden = node;
+  $('route').textContent = 'Claude → ' + (node ? '订阅里的固定 IP 节点' : (sub ? '订阅节点 → ' : $('nodes').children.length ? '手动节点 → ' : '') + '固定 IP 代理') + ' → 网站';
+}
+async function readSubscription(url) {
+  say(url ? '正在读取订阅，第一次需要先下载代理程序，请稍等……' : '正在读取节点……');
+  const r = await act('subscription', { url });
+  if (!r?.ok) { if (r) say(r.steps.at(-1).detail, 'bad'); return false; }
+  sub = { host: r.host, saved: !url && sub?.saved, nodes: r.nodes };
+  if (url) { $('subUrl').value = ''; wantedNode = r.nodes.some(n => n.name === wantedNode) ? wantedNode : ''; wantedExit = r.nodes.some(n => n.name === wantedExit) ? wantedExit : ''; }
+  showSubscription();
+  say(`读取成功，共 ${r.nodes.length} 个节点。`, 'ok');
+  return true;
+}
+// The names are only needed once somebody opens a list.
+const needNodes = () => { if (sub && !sub.nodes && !busy) readSubscription(''); };
+$('subNode').onpointerdown = $('exitNode').onpointerdown = $('subNode').onfocus = $('exitNode').onfocus = needNodes;
+$('subNode').onchange = () => { wantedNode = $('subNode').value; };
+$('exitNode').onchange = () => { wantedExit = $('exitNode').value; };
+$('subLoad').onclick = () => $('subUrl').value.trim() ? readSubscription($('subUrl').value) : say('请先粘贴订阅链接。', 'wait');
+$('subUrl').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('subLoad').click(); } };
+$('subChange').onclick = () => { showSubscription(true); $('subUrl').focus(); };
+$('subRemove').onclick = () => { sub = null; wantedNode = wantedExit = ''; F.exitKind.value = 'proxy'; showSubscription(); say('已移除，保存后生效。', 'wait'); };
+$('subUpdate').onclick = async () => { const r = await act('subscription-update'); if (r) r.ok ? (await loadConfig(), say('节点已更新。', 'ok')) : say(r.steps.at(-1).detail, 'bad'); };
+for (const b of document.getElementsByName('exitKind')) b.onchange = () => { exitKind(); if (kind() === 'subscription' && !sub) say('请先在上面读取订阅。', 'wait'); else needNodes(); };
 
 // ---- installation
 const ready = () => env.checks.every(c => c.ok || c.later);
@@ -284,7 +353,7 @@ function follow(name, on) {
 const chosen = () => [...$('parts').querySelectorAll('input:checked')].map(b => b.value).filter(v => !env.installed?.includes(v));
 async function setup(mode, extra = {}) {
   let proxy;
-  if (mode !== 'update' && !(proxy = input())) return;
+  if (mode !== 'update' && (!await loaded() || !(proxy = input()))) return;
   const components = mode === 'reinstall' ? [...$('parts').querySelectorAll('input:checked')].map(b => b.value) : chosen();
   if (await act('install', { mode, components, proxy, ...extra })) { setupSeen = true; scrollTo({ top: 0, behavior: 'smooth' }); }
 }
@@ -292,7 +361,7 @@ $('install').onclick = () => setup('install');
 $('update').onclick = () => { if (confirm('更新会关闭 Claude-WSL 里正在运行的程序，请先保存工作。继续？')) setup('update'); };
 $('apps').onclick = () => act('apps');
 $('shortcut').onclick = async () => { if ((await act('shortcut'))?.ok) say('桌面上已有“Claude-WSL”图标，以后双击它打开。', 'ok'); };
-$('reinstall').onclick = () => { if (!input()) return; $('askOk').checked = false; $('askYes').disabled = true; $('ask').showModal(); };
+$('reinstall').onclick = async () => { if (!await loaded() || !input()) return; $('askOk').checked = false; $('askYes').disabled = true; $('ask').showModal(); };
 $('askOk').onchange = () => { $('askYes').disabled = !$('askOk').checked; };
 $('askNo').onclick = () => $('ask').close();
 $('askYes').onclick = () => { $('ask').close(); setup('reinstall', { confirm: true }); };
@@ -327,7 +396,7 @@ $('paste').oninput = () => {
   if (p.type) F.xType.value = p.type;
   $('paste').value = ''; suggest(); say('已自动填好，请核对一遍。', 'ok');
 };
-function suggest() { if (!egressTouched && IP.test(F.xServer.value.trim()) && (!last?.guard || last.distro === 'missing' || !F.egress.value)) F.egress.value = F.xServer.value.trim(); }
+function suggest() { if (kind() === 'proxy' && !egressTouched && IP.test(F.xServer.value.trim()) && (!last?.guard || last.distro === 'missing' || !F.egress.value)) F.egress.value = F.xServer.value.trim(); }
 
 function addNode(n = { type: 'socks5', extra: {} }) {
   const el = $('nodeTpl').content.firstElementChild.cloneNode(true);
@@ -345,8 +414,9 @@ function addNode(n = { type: 'socks5', extra: {} }) {
   return el;
 }
 function number() {
+  exitKind();
   [...$('nodes').children].forEach((el, i) => {
-    el.querySelector('strong').textContent = `中转代理 ${i + 1}`;
+    el.querySelector('strong').textContent = `节点 ${i + 1}`;
     el.querySelector('.up').disabled = i === 0;
   });
 }
@@ -354,17 +424,22 @@ function collect() {
   const nodes = [...$('nodes').children].map((el, i) => {
     const v = k => el.querySelector(`[data-k=${k}]`).value;
     let extra;
-    try { extra = JSON.parse(v('extra').trim() || '{}'); } catch { throw new Error(`中转代理 ${i + 1}：高级参数不是有效的 JSON。`); }
+    try { extra = JSON.parse(v('extra').trim() || '{}'); } catch { throw new Error(`节点 ${i + 1}：高级参数不是有效的 JSON。`); }
     return { origin: el.dataset.origin, name: v('name'), type: v('type'), server: v('server'), port: v('port').trim(), username: v('username'), password: v('password'), extra };
   });
-  return { nodes, exit: { type: F.xType.value, server: F.xServer.value, port: F.xPort.value.trim(), username: F.xUser.value, password: F.xPass.value }, egressIp: F.egress.value };
+  const exit = kind() === 'subscription' ? { type: 'subscription', node: $('exitNode').value } : { type: F.xType.value, server: F.xServer.value, port: F.xPort.value.trim(), username: F.xUser.value, password: F.xPass.value };
+  return { subscription: sub ? { node: kind() === 'subscription' ? '' : $('subNode').value } : null, nodes: sub ? [] : nodes, exit, egressIp: F.egress.value };
 }
 async function loadConfig() {
   const c = await api('config');
   $('nodes').replaceChildren();
   c.nodes.forEach(addNode);
   $('chain').open = c.nodes.length > 0;
-  const x = c.exit || {};
+  sub = c.subscription ? { host: c.subscription.host, saved: true, nodes: sub?.host === c.subscription.host ? sub.nodes : null } : null;
+  wantedNode = c.subscription?.node ?? ''; wantedExit = c.exit?.type === 'subscription' ? c.exit.node : '';
+  F.exitKind.value = wantedExit ? 'subscription' : 'proxy';
+  showSubscription();
+  const x = c.exit?.type === 'subscription' ? {} : c.exit || {};
   F.xType.value = x.type ?? 'socks5'; F.xServer.value = x.server ?? ''; F.xPort.value = x.port ?? ''; F.xUser.value = x.username ?? '';
   F.xPass.value = ''; F.xPass.placeholder = x.hasPassword ? '已保存，留空则不变' : '';
   if (c.error) say('现有配置无法读取：' + c.error + ' 保存后会覆盖它。', 'bad');
@@ -397,9 +472,11 @@ F.egress.oninput = () => { egressTouched = true; };
 F.xServer.onchange = suggest;
 $('logBox').ontoggle = () => showJob(last?.job);
 function input() { try { return collect(); } catch (e) { say(e.message, 'bad'); } }
+// People paste the link and go straight to the main button.
+const loaded = async () => !$('subUrl').value.trim() || $('subEdit').hidden || readSubscription($('subUrl').value);
 form.onsubmit = async e => {
   e.preventDefault();
-  if ($('apply').disabled || $('proxyActions').hidden) return;
+  if ($('apply').disabled || $('proxyActions').hidden || !await loaded()) return;
   const d = input();
   if (!d) return;
   const r = await act('apply', d);

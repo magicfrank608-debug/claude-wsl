@@ -62,6 +62,11 @@ function Initialize-DedicatedProxy {
     try {
         $listener = Get-ProxyListener $taskGateway
         if ($listener) { $process = $listener.Process }
+        $subscription = Get-Item -LiteralPath (Join-Path $taskPrivate 'subscription.json') -ErrorAction SilentlyContinue
+        if ($subscription -and $subscription.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddDays(-1)) {
+            # Best effort: a failed update keeps yesterday's nodes.
+            & node.exe (Join-Path $taskRuntime 'subscription.cjs')
+        }
         & node.exe (Join-Path $taskRuntime 'prepare-proxy.cjs') $taskGateway $taskSource $taskPhysicalRoute.InterfaceAlias | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'The required fixed-exit proxy configuration is invalid.' }
         $hash = (Get-FileHash -LiteralPath $taskConfig -Algorithm SHA256).Hash
@@ -97,6 +102,7 @@ function Initialize-DedicatedProxy {
                 } else {
                     [IO.File]::Move($temp, $taskAppliedFile)
                 }
+                if ($subscription) { $script:taskWarmUp = $true }
                 return
             }
             Start-Sleep -Milliseconds 100
@@ -139,6 +145,16 @@ try {
     Initialize-DedicatedProxy
 } finally {
     $taskLock.Dispose()
+}
+if ($taskWarmUp) {
+    # mihomo needs a few seconds to find a working node after it starts.
+    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+        $report = & wsl.exe -d Claude-WSL -u root --exec /usr/local/sbin/claude-egress-guard ensure $taskGateway
+        if ($LASTEXITCODE -eq 0) { break }
+        # A site answered with another address, so waiting does not help.
+        if ("$report" -match '"ip": "[0-9.]+"') { break }
+        Start-Sleep -Seconds 3
+    }
 }
 
 $taskAction = switch ($Mode) {

@@ -51,6 +51,30 @@ async function main() {
   assert.equal((await call('status')).body.protected, false);
   await step('the right address is accepted again', 'apply', { ...config, exit: { ...config.exit, password: '' } });
   assert.equal((await call('status')).body.protected, true);
+
+  // The usual setup: a subscription node first, then the fixed exit.
+  const host = server.replaceAll('.', '-') + '.sslip.io';  // Real subscriptions use host names.
+  const node = (name, address) => `  - {name: "${name}", type: ss, server: ${address}, port: 19001, cipher: aes-128-gcm, password: node-password}`;
+  const nodes = ['proxies:', node('剩余流量：88 GB', '192.0.2.1'), node('🇭🇰 香港 01', server), node('🇯🇵 日本 (02)', host)].join('\n');
+  let requests = 0;
+  const feed = require('node:http').createServer((q, r) => { requests++; r.end(nodes); }).listen(0, '127.0.0.1');
+  await wait(200);
+  const loaded = (await call('subscription', { url: `http://127.0.0.1:${feed.address().port}/sub?token=SECRET` })).body;
+  assert.deepEqual(loaded.nodes?.map(n => n.name), ['🇭🇰 香港 01', '🇯🇵 日本 (02)'], JSON.stringify(loaded));
+  const through = { ...config, nodes: [], exit: { ...config.exit, password: '' } };
+  await step('subscription, fastest node, fixed exit', 'apply', { ...through, subscription: { node: '' } });
+  await step('subscription, chosen node with a host name, fixed exit', 'apply', { ...through, subscription: { node: '🇯🇵 日本 (02)' } });
+  assert.doesNotMatch(JSON.stringify((await call('config')).body), /SECRET/);
+  await step('a node of the subscription is the fixed exit', 'apply', { ...through, subscription: { node: '' }, exit: { type: 'subscription', node: '🇭🇰 香港 01' } });
+  const info = path.join(__dirname, '../../runtime/proxy/subscription.json');
+  const old = new Date(Date.now() - 48 * 3600 * 1000), before = requests;
+  fs.utimesSync(info, old, old);
+  await step('start with an old subscription', 'start', {});
+  assert.equal(requests, before + 1, 'the launcher refreshes the nodes once a day');
+  await step('manual refresh', 'subscription-update', {});
+  assert.equal((await call('status')).body.protected, true);
+  feed.close();
+  await step('back to the plain exit', 'apply', { ...through, subscription: null });
   panel.server.close();
 }
 main().then(() => process.exit(0), e => { console.error(e.message); process.exit(1); });

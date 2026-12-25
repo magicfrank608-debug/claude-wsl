@@ -9,7 +9,7 @@ const system32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
 const WSL = path.join(system32, 'wsl.exe');
 const POWERSHELL = path.join(system32, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
-function run(file, args, { input = '', timeout = 15000, onText } = {}) {
+function run(file, args, { input = '', timeout = 15000, onText, limit = 200000 } = {}) {
   return new Promise(resolve => {
     const child = spawn(file, args, { windowsHide: true, env: { ...process.env, WSL_UTF8: '1' } });
     let out = '', err = '', settled = false;
@@ -23,7 +23,7 @@ function run(file, args, { input = '', timeout = 15000, onText } = {}) {
       resolve({ code, out: clean(out), err: clean(message || err) });
     };
     const timer = setTimeout(() => { child.kill(); finish(-1, '操作超时。'); }, timeout);
-    child.stdout.setEncoding('utf8').on('data', d => { onText?.(d); if (out.length < 200000) out += d; });
+    child.stdout.setEncoding('utf8').on('data', d => { onText?.(d); if (out.length < limit) out += d; });
     child.stderr.setEncoding('utf8').on('data', d => { onText?.(d); if (err.length < 200000) err += d; });
     child.on('error', e => finish(-1, e.message));
     // Not 'close': mihomo inherits these pipes from the launcher and keeps them open.
@@ -60,6 +60,17 @@ module.exports = {
   assist: (root, what) => run(POWERSHELL, ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'outputs', 'Assist.ps1'), what], { timeout: 1800 * 1000 }),
   guestComponents: () => guest(['/bin/cat', '/var/lib/claude-workstation-rebuild/components.json']),
   hasProxyBinary: root => fs.existsSync(path.join(root, 'runtime', 'proxy', 'mihomo.exe')),
+  proxyProgram: root => path.join(root, 'runtime', 'proxy', 'mihomo.exe'),
+  fetchProxyProgram: root => run(POWERSHELL, script(root, ['-ProxyOnly']), { timeout: 600000 }),
+  // The link is an account token, so it travels through stdin and never appears in a command line.
+  async downloadWithSystemProxy(url) {
+    const r = await run(POWERSHELL, ['-NoProfile', '-Command', `$ProgressPreference='SilentlyContinue'
+      [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+      $client = New-Object Net.WebClient; $client.Headers.Add('User-Agent', 'clash.meta')
+      [Console]::Out.Write([Convert]::ToBase64String($client.DownloadData([Console]::In.ReadLine())))`], { input: url + '\n', timeout: 40000, limit: 40 * 1024 * 1024 });
+    if (r.code !== 0) throw new Error('system proxy');
+    return Buffer.from(r.out, 'base64');
+  },
   // Same ACL as Initialize-ProxyInputs.ps1: SYSTEM, Administrators and the current user.
   async protect(dir) {
     const who = await run(path.join(system32, 'whoami.exe'), ['/user', '/fo', 'csv', '/nh']);

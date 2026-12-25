@@ -22,7 +22,7 @@ async function fixture(t, overrides = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-'));
   const dir = path.join(root, 'runtime/proxy');
   fs.mkdirSync(dir, { recursive: true });
-  fs.copyFileSync(path.join(project, 'runtime/prepare-proxy.cjs'), path.join(root, 'runtime/prepare-proxy.cjs'));
+  for (const name of ['prepare-proxy.cjs', 'subscription.cjs']) fs.copyFileSync(path.join(project, 'runtime', name), path.join(root, 'runtime', name));
   fs.mkdirSync(path.join(root, 'work/rebuild/guest'), { recursive: true });
   fs.copyFileSync(path.join(project, 'work/rebuild/guest/components.json'), path.join(root, 'work/rebuild/guest/components.json'));
   const calls = [];
@@ -217,4 +217,49 @@ test('the environment lists components without starting a stopped distribution',
   assert.deepEqual(e.installed, ['core', 'gui']);
   assert.equal(e.components[0].name, 'core');
   assert.equal(e.checks[0].ok, true);
+});
+
+test('subscription links are parsed like Clash imports', () => {
+  const { parseLink } = require('../../runtime/subscription.cjs');
+  assert.equal(parseLink(' https://a.example/s?token=1&x=2 '), 'https://a.example/s?token=1&x=2');
+  assert.equal(parseLink('clash://install-config?url=https%3A%2F%2Fa.example%2Fs%3Ftoken%3D1&name=n'), 'https://a.example/s?token=1');
+  for (const bad of ['', 'abc', 'file:///etc/passwd', 'ftp://a.example']) assert.throws(() => parseLink(bad), /订阅链接不正确/);
+});
+
+test('a saved subscription feeds the fixed exit and hides its token', async t => {
+  const f = await fixture(t);
+  const config = require('../../panel/config.cjs');
+  const root = path.join(f.dir, '../..');
+  const pending = { url: 'https://airport.example/s?token=TOKEN', content: Buffer.from('proxies: []'), nodes: [{ name: '🇭🇰 HK (1) `x`' }, { name: 'Static' }] };
+  const { exit } = input();
+  const save = (value, p = pending) => config.stage(root, { nodes: [], egressIp: '', ...value }, true, p);
+  fs.writeFileSync(path.join(f.dir, 'upstreams.json'), '[]');
+
+  save({ subscription: { node: '' }, exit });
+  let c = generate(f.dir);
+  assert.equal(c['proxy-groups'][0].type, 'url-test');
+  assert.deepEqual(c['proxy-groups'][0].use, ['subscription']);
+  assert.equal(c.proxies[0]['dialer-proxy'], c['proxy-groups'][0].name);
+  assert.deepEqual(c.rules, ['MATCH,Pinned exit']);
+  assert.ok(!c.dns['proxy-server-nameserver'].some(s => s.includes('#')), 'node names resolve before the exit works');
+  assert.ok(c.dns.nameserver.every(s => s.endsWith('#Pinned exit')), 'everything else resolves behind the exit');
+  assert.equal(fs.existsSync(path.join(f.dir, 'upstreams.json')), false);
+  const view = await f.request('/api/config');
+  assert.doesNotMatch(view.text, /TOKEN/);
+  assert.equal(view.json().subscription.host, 'airport.example');
+
+  // Later changes reuse the stored nodes without loading the link again.
+  save({ subscription: { node: '🇭🇰 HK (1) `x`' }, exit: { ...exit, password: '' } }, null);
+  c = generate(f.dir);
+  assert.equal(c['proxy-groups'][0].filter, '^🇭🇰 HK \\(1\\) .x.$');
+
+  save({ subscription: { node: '' }, exit: { type: 'subscription', node: 'Static' } });
+  c = generate(f.dir);
+  assert.deepEqual(c.proxies, []);
+  assert.deepEqual([c['proxy-groups'][0].name, c['proxy-groups'][0].filter], ['Pinned exit', '^Static$']);
+
+  assert.throws(() => save({ subscription: { node: 'missing' }, exit }), /不在订阅里/);
+  assert.throws(() => save({ subscription: null, exit: { type: 'subscription', node: 'Static' } }), /需要先读取订阅/);
+  save({ subscription: null, exit });
+  assert.ok(!fs.readdirSync(f.dir).some(n => n.startsWith('subscription')), 'removing it deletes the cached nodes');
 });

@@ -67,7 +67,8 @@ Step 'local exit'
 $exitConfig = Join-Path $scratch 'exit.yaml'
 [IO.File]::WriteAllText($exitConfig, (@{
     'socks-port'=11080; 'allow-lan'=$true; 'bind-address'=$local; mode='direct'; ipv6=$false; authentication=@('tester:test-password')
-} | ConvertTo-Json))
+    listeners=@(@{name='node'; type='shadowsocks'; port=19001; listen=$local; cipher='aes-128-gcm'; password='node-password'})
+} | ConvertTo-Json -Depth 5))
 $exitExe = Join-Path $scratch 'exit-proxy.exe'
 Copy-Item -LiteralPath $Mihomo -Destination $exitExe -Force
 $exit = Start-Process -FilePath $exitExe -ArgumentList @('-d', ('"' + $scratch + '"'), '-f', ('"' + $exitConfig + '"')) -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $scratch 'exit.log')

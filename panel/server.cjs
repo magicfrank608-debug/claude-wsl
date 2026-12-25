@@ -4,11 +4,13 @@ const http = require('node:http');
 const path = require('node:path');
 const { randomBytes, timingSafeEqual } = require('node:crypto');
 const config = require('./config.cjs');
+const subscription = require('../runtime/subscription.cjs');
 
 const tail = r => (r.err || r.out || `退出码 ${r.code}`).slice(-800);
 
 function createPanel({ root, system, token = randomBytes(24).toString('hex') }) {
   let job = null;
+  let pending = null; // A loaded subscription that is not saved yet.
 
   async function status() {
     // Asking a distribution would start it, possibly while setup is deleting it.
@@ -109,7 +111,9 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
     fs.mkdirSync(dir, { recursive: true });
     const acl = await system.protect(dir);
     if (acl.code !== 0) throw new Error('无法收紧私有目录权限：' + tail(acl));
-    return config.stage(root, input, true);
+    const saved = config.stage(root, input, true, pending);
+    pending = null;
+    return saved;
   }
   async function verifyExit() {
     const s = await status();
@@ -124,14 +128,14 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
     const seen = [...new Set(probes.map(p => p.ip).filter(Boolean))];
     if (r.err) throw new Error(tail(r));
     if (seen.length) throw new Error(`网站看到的 IP 是 ${seen.join('、')}，与预期不符。`);
-    throw new Error('两个检测站点都没有响应。请检查代理的地址、端口和密码。如果都正确，点“更新”会重新检查防火墙规则。');
+    throw new Error('两个检测站点都没有响应。请检查订阅是否可用，以及固定 IP 代理的地址、端口和密码。如果都正确，点“更新”会重新检查防火墙规则。');
   });
 
   const actions = {
-    validate: async input => { requireBinary(); config.stage(root, input, false); return { ok: true }; },
+    validate: async input => { requireBinary(); config.stage(root, input, false, pending); return { ok: true }; },
     apply: async input => {
       requireBinary();
-      config.stage(root, input, false);
+      config.stage(root, input, false, pending);
       return runJob('保存并应用', async (step, note) => {
         const distro = await system.distro();
         if (distro === 'running') await step('先断开当前网络', () => system.closeGate());
@@ -163,7 +167,7 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
       let egressIp;
       if (mode !== 'update') {
         if (!proxy?.egressIp?.trim()) throw new config.InputError('请填写固定 IP（网站看到的地址）。');
-        ({ egressIp } = config.stage(root, proxy, false));
+        ({ egressIp } = config.stage(root, proxy, false, pending));
       }
       const args = [...(components.length ? ['-Components', components.join(',')] : []), ...(egressIp ? ['-ExpectedIp', egressIp] : []), ...(mode === 'reinstall' ? ['-Reinstall'] : [])];
       const title = { install: '安装', update: '更新', reinstall: '重新安装' }[mode];
@@ -177,6 +181,26 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
       await Promise.race([running, new Promise(resolve => setTimeout(resolve, 50))]);
       return job;
     },
+    // With a link: load it for the form. Without: list the nodes of the saved subscription.
+    subscription: async ({ url }) => {
+      const { dir } = config.paths(root);
+      const saved = subscription.readInfo(dir);
+      if (!url && !saved) throw new config.InputError('请粘贴订阅链接。');
+      if (url) { try { url = subscription.parseLink(url); } catch (e) { throw new config.InputError(e.message); } }
+      let nodes;
+      const result = await runJob('读取订阅', async step => {
+        if (!system.hasProxyBinary(root)) await step('下载代理程序', () => system.fetchProxyProgram(root));
+        const content = url ? await step('下载订阅', () => subscription.download(url, system.downloadWithSystemProxy)) : fs.readFileSync(path.join(dir, saved.file));
+        nodes = await step('读取节点', () => subscription.listNodes(system.proxyProgram(root), content));
+        if (url) pending = { url, content, nodes };
+      });
+      return { ...result, nodes, host: new URL(url || saved.url).hostname };
+    },
+    'subscription-update': () => runJob('更新订阅', async step => {
+      const { dir } = config.paths(root);
+      await step('下载并检查节点', async () => { if (!await subscription.refresh(dir, system.proxyProgram(root), system.downloadWithSystemProxy)) throw new Error('还没有保存订阅。'); });
+      if (await system.distro() === 'running') await start(step);
+    }),
     open: async ({ name }) => {
       if (!['code', 'desktop', 'browser', 'files', 'trial', 'import-files', 'import-folder'].includes(name)) throw new config.InputError('请求格式不正确。');
       system.open(root, name);

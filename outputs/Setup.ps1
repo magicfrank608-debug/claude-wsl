@@ -9,6 +9,7 @@ param(
     [string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Claude-WSL-Distro'),
     [switch]$Reinstall,          # Back up personal files, delete the old installation, install and restore
     [switch]$Yes,                # Ask nothing
+    [switch]$ProxyOnly,          # Only download mihomo
     [switch]$CheckOnly,
     [switch]$Json                # With -CheckOnly: print the result for the control panel
 )
@@ -278,6 +279,7 @@ function Update-Distribution {
 }
 
 try {
+    if ($ProxyOnly) { $null = New-Item -ItemType Directory -Force -Path $downloads; Install-Proxy; exit 0 }
     $checks = @(Get-Checks)
     if ($Json) { ConvertTo-Json -InputObject $checks -Compress; exit 0 }
     Write-Checks $checks

@@ -1,6 +1,7 @@
 # Local runtime and private state
 runtime/*
 !runtime/prepare-proxy.cjs
+!runtime/subscription.cjs
 runtime/proxy/
 runtime/distro/
 runtime/clipboard-backups/

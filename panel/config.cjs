@@ -5,6 +5,7 @@ const path = require('node:path');
 const net = require('node:net');
 const { randomUUID } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
+const subscription = require('../runtime/subscription.cjs');
 
 const TYPES = ['socks5', 'http', 'vless', 'vmess', 'trojan', 'hysteria2', 'ss'];
 const RESERVED_NAMES = new Set(['Pinned exit', 'Upstream fallback', 'DIRECT', 'REJECT', 'GLOBAL', 'PASS']);
@@ -73,33 +74,55 @@ function load(dir) {
   if (!Array.isArray(nodes) || !nodes.every(isObject)) throw new InputError('中转代理配置格式不正确。');
   const exit = read(dir, 'exit.json');
   if (exit !== null && !isObject(exit)) throw new InputError('exit.json 格式不正确。');
-  return { nodes, exit };
+  return { nodes, exit, subscription: read(dir, subscription.INFO) };
 }
 
 function publicView(dir) {
   try {
-    const { nodes, exit } = load(dir);
+    const { nodes, exit, subscription: sub } = load(dir);
     return {
+      // Only the host: the rest of the link is an account token.
+      subscription: sub && { host: new URL(sub.url).hostname, node: sub.node ?? '', updatedAt: sub.updatedAt },
       nodes: nodes.map(n => ({
         origin: n.name, name: n.name, type: n.type, server: n.server, port: n.port,
         username: n.username ?? '', hasPassword: Boolean(n.password),
         extra: mask(Object.fromEntries(Object.entries(n).filter(([k]) => !BASE_KEYS.includes(k)))),
       })),
-      exit: exit && { type: exit.type, server: exit.server, port: exit.port, username: exit.username ?? '', hasPassword: Boolean(exit.password) },
+      exit: exit && exit.type === 'subscription' ? { type: 'subscription', node: exit.node } : exit && { type: exit.type, server: exit.server, port: exit.port, username: exit.username ?? '', hasPassword: Boolean(exit.password) },
     };
   } catch (e) {
     if (!(e instanceof InputError)) throw e;
-    return { nodes: [], exit: null, error: e.message };
+    return { subscription: null, nodes: [], exit: null, error: e.message };
   }
 }
 
-function build(input, previous) {
+// pending is a subscription that the user has just loaded: { url, content, nodes }.
+function buildSubscription(input, previous, pending) {
+  const source = pending ? { url: pending.url, file: subscription.fileName(pending.content), updatedAt: Date.now() } : previous.subscription;
+  if (!source) throw new InputError('请先粘贴订阅链接并点“读取订阅”。');
+  const node = text(input.node);
+  const known = name => !pending || pending.nodes.some(n => n.name === name);
+  if (node && !known(node)) throw new InputError('选择的中转节点不在订阅里，请重新选择。');
+  return { info: { url: source.url, file: source.file, updatedAt: source.updatedAt, ...(node ? { node } : {}) }, known };
+}
+
+function build(input, previous, pending) {
   if (!isObject(input) || !Array.isArray(input.nodes) || !isObject(input.exit)) throw new InputError('请求格式不正确。');
+  const sub = input.subscription ? buildSubscription(input.subscription, previous, pending) : null;
+  if (sub && input.nodes.length) throw new InputError('订阅和手动节点只能用一种。');
+  const egressIp = text(input.egressIp);
+  if (egressIp && !isPublicIPv4(egressIp)) throw new InputError('固定 IP 须为公网 IPv4 地址。');
+  if (input.exit.type === 'subscription') {
+    const name = text(input.exit.node);
+    if (!sub) throw new InputError('用订阅节点做固定 IP，需要先读取订阅。');
+    if (!name || !sub.known(name)) throw new InputError('请选择哪个节点是固定 IP。');
+    return { subscription: { ...sub.info, exitNode: name }, nodes: [], exit: { type: 'subscription', node: name }, egressIp };
+  }
   const names = new Set();
   const nodes = input.nodes.map((raw, i) => {
     if (!isObject(raw)) throw new InputError('请求格式不正确。');
     const name = text(raw.name);
-    const label = `中转代理 ${i + 1}${name ? `（${name}）` : ''}`;
+    const label = `节点 ${i + 1}${name ? `（${name}）` : ''}`;
     if (!name) throw new InputError(`${label}：请填写名称。`);
     if (RESERVED_NAMES.has(name)) throw new InputError(`${label}：这个名称不能用。`);
     if (names.has(name)) throw new InputError(`${label}：名称重复。`);
@@ -139,28 +162,31 @@ function build(input, previous) {
   const { username: _user, password: _password, ...kept } = sameEndpoint(previous.exit, target) ? previous.exit : {};
   const exit = { ...kept, ...target, ...(username ? { username, password: secret } : {}), ...(target.type === 'socks5' ? { udp: false } : {}) };
 
-  const egressIp = text(input.egressIp);
-  if (egressIp && !isPublicIPv4(egressIp)) throw new InputError('固定 IP 须为公网 IPv4 地址。');
-  return { nodes, exit, egressIp };
+  return { subscription: sub?.info ?? null, nodes, exit, egressIp };
 }
 
 const paths = root => ({ dir: path.join(root, 'runtime', 'proxy'), preparer: path.join(root, 'runtime', 'prepare-proxy.cjs') });
 
 // Validate in a staging directory with the launcher's own policy, then swap.
 // A launcher running mid-swap sees an inconsistent set, which it rejects by closing the gate.
-function stage(root, input, commit) {
+function stage(root, input, commit, pending) {
   const { dir, preparer } = paths(root);
   if (fs.existsSync(path.join(dir, 'alternate-exit.json')))
     throw new InputError('runtime/proxy 里存在 alternate-exit.json，出口有歧义，请先移走它。');
   let previous;
   try { previous = load(dir); }
-  catch (e) { if (!(e instanceof InputError)) throw e; previous = { nodes: [], exit: null }; }
-  const built = build(input, previous);
+  catch (e) { if (!(e instanceof InputError)) throw e; previous = { nodes: [], exit: null, subscription: null }; }
+  const built = build(input, previous, pending);
   const files = {
-    'upstreams.json': JSON.stringify(built.nodes, null, 2),
+    ...(built.subscription ? { [subscription.INFO]: JSON.stringify(built.subscription, null, 2) } : { 'upstreams.json': JSON.stringify(built.nodes, null, 2) }),
     'exit.json': JSON.stringify(built.exit, null, 2),
-    'approved-exit.pin': built.exit.server + '\n',
+    ...(built.exit.server ? { 'approved-exit.pin': built.exit.server + '\n' } : {}),
   };
+  const nodeFile = built.subscription?.file;
+  if (nodeFile) {
+    try { files[nodeFile] = pending ? pending.content : fs.readFileSync(path.join(dir, nodeFile)); }
+    catch { throw new InputError('保存的订阅内容丢失，请重新读取订阅。'); }
+  }
   const temp = path.join(dir, '.panel-' + randomUUID());
   fs.mkdirSync(temp, { recursive: true, mode: 0o700 });
   try {
@@ -168,14 +194,16 @@ function stage(root, input, commit) {
     try { execFileSync(process.execPath, [preparer, '--check-inputs', temp], { stdio: 'pipe', windowsHide: true }); }
     catch { throw new InputError('配置未通过启动器的校验策略，未作任何改动。'); }
     if (commit) {
-      const affected = [...Object.keys(files), 'node.json'];
+      const removed = ['node.json', 'upstreams.json', subscription.INFO, 'approved-exit.pin'].filter(name => !(name in files));
+      const affected = [...Object.keys(files), ...removed];
       const backup = affected.map(name => {
         const file = path.join(dir, name);
         return [file, fs.existsSync(file) ? fs.readFileSync(file) : null];
       });
       try {
         for (const name of Object.keys(files)) fs.renameSync(path.join(temp, name), path.join(dir, name));
-        fs.rmSync(path.join(dir, 'node.json'), { force: true });
+        for (const name of removed) fs.rmSync(path.join(dir, name), { force: true });
+        subscription.removeOldFiles(dir, nodeFile);
       } catch (e) {
         for (const [file, data] of backup)
           if (data) fs.writeFileSync(file, data, { mode: 0o600 }); else fs.rmSync(file, { force: true });

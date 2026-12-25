@@ -28,10 +28,14 @@ async function main() {
   const [gateway, sourceIp, physicalInterface] = process.argv.slice(2);
   if (!checkOnly && (!net.isIPv4(gateway) || !net.isIPv4(sourceIp) || !physicalInterface))
     throw new Error('Expected gateway IPv4, WSL source IPv4 and physical interface.');
-  const multi = fs.existsSync(path.join(privateDir, 'upstreams.json'));
-  if (multi === fs.existsSync(path.join(privateDir, 'node.json')))
-    throw new Error('Expected exactly one upstream configuration.');
-  const proxies = multi ? readPrivate('upstreams.json') : [readPrivate('node.json')];
+  const sources = ['subscription.json', 'upstreams.json', 'node.json'].filter(f => fs.existsSync(path.join(privateDir, f)));
+  if (sources.length !== 1) throw new Error('Expected exactly one upstream configuration.');
+  const multi = sources[0] !== 'node.json';
+  const subscription = sources[0] === 'subscription.json' ? readPrivate('subscription.json') : null;
+  if (subscription && (!/^subscription-[0-9a-f]{16}\.yaml$/.test(subscription.file) || !fs.existsSync(path.join(privateDir, subscription.file)) ||
+      typeof (subscription.node ?? '') !== 'string'))
+    throw new Error('Invalid subscription; offline.');
+  const proxies = subscription ? [] : multi ? readPrivate('upstreams.json') : [readPrivate('node.json')];
   const targetName = 'Pinned exit';
   const fallback = 'Upstream fallback';
   const reserved = new Set([targetName, fallback, 'DIRECT', 'REJECT', 'GLOBAL', 'PASS']);
@@ -44,23 +48,33 @@ async function main() {
     throw new Error('Invalid upstream configuration; offline.');
   const names = proxies.map(p => p.name);
   if (new Set(names).size !== names.length) throw new Error('Duplicate upstream names.');
-  const node = !proxies.length ? null : multi ? { name: fallback, type: 'fallback', proxies: names,
+  // An exact name. A backtick would separate two expressions.
+  const only = name => '^' + name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&').replace(/`/g, '.') + '$';
+  const probe = { url: 'https://www.gstatic.com/generate_204', 'expected-status': '204', interval: 300, timeout: 5000 };
+  const node = subscription ? { name: fallback, use: ['subscription'], ...(subscription.node
+    ? { type: 'select', filter: only(subscription.node) }
+    : { type: 'url-test', 'exclude-filter': `(?i)${require('./subscription.cjs').NOTICE}`, tolerance: 150, lazy: false, ...probe }) }
+    : !proxies.length ? null : multi ? { name: fallback, type: 'fallback', proxies: names,
     url: 'https://www.google.com/generate_204', 'expected-status': '204',
     interval: 180, timeout: 8500, lazy: true } : proxies[0];
-  const pinnedExit = fs.readFileSync(path.join(privateDir, 'approved-exit.pin'), 'utf8').trim();
-  if (!net.isIPv4(pinnedExit)) throw new Error('Invalid approved exit server pin.');
   if (fs.existsSync(path.join(privateDir, 'alternate-exit.json')))
     throw new Error('Ambiguous exit configuration; offline.');
   const exit = readPrivate('exit.json');
+  // One node of the subscription can be the fixed exit itself. The guard still pins its address.
+  const exitNode = exit?.type === 'subscription' ? exit.node : null;
+  if (exitNode !== null && (!subscription || typeof exitNode !== 'string' || !exitNode))
+    throw new Error('Invalid exit configuration; refusing to use the approved exit.');
+  const pinnedExit = exitNode ? null : fs.readFileSync(path.join(privateDir, 'approved-exit.pin'), 'utf8').trim();
+  if (!exitNode && !net.isIPv4(pinnedExit)) throw new Error('Invalid approved exit server pin.');
   const login = [exit?.username, exit?.password];
-  if (!exit || !['socks5', 'http'].includes(exit.type) || exit.server !== pinnedExit ||
+  if (!exitNode && (!exit || !['socks5', 'http'].includes(exit.type) || exit.server !== pinnedExit ||
       !Number.isInteger(exit.port) || exit.port < 1 || exit.port > 65535 ||
       !(login.every(v => v === undefined) || login.every(v => typeof v === 'string' && v)) ||
       exit['skip-cert-verify'] ||
-      exit['dialer-proxy'] !== undefined || exit.udp)
+      exit['dialer-proxy'] !== undefined || exit.udp))
     throw new Error('Invalid exit configuration; refusing to use the approved exit.');
   if (checkOnly) return;
-  proxies.push({...exit, name: targetName, ...(node ? { 'dialer-proxy': node.name } : {})});
+  if (!exitNode) proxies.push({...exit, name: targetName, ...(node ? { 'dialer-proxy': node.name } : {})});
   const config = {
     port: 17897,
     'allow-lan': true,
@@ -82,10 +96,15 @@ async function main() {
       'respect-rules': true,
       'default-nameserver': [`https://1.1.1.1/dns-query#${targetName}`],
       nameserver: [`https://1.1.1.1/dns-query#${targetName}`],
-      'proxy-server-nameserver': [`https://1.1.1.1/dns-query#${targetName}`],
+      // Nodes are often host names. They are needed before any proxy works, so only these
+      // names are resolved directly. Everything else is resolved behind the exit.
+      'proxy-server-nameserver': subscription ? ['https://223.5.5.5/dns-query', 'https://1.12.12.12/dns-query', 'https://1.1.1.1/dns-query']
+        : [`https://1.1.1.1/dns-query#${targetName}`],
     },
     proxies,
-    ...(multi && node ? { 'proxy-groups': [node] } : {}),
+    ...(subscription ? { 'proxy-providers': { subscription: { type: 'file', path: './' + subscription.file, 'health-check': { enable: true, lazy: false, ...probe } } } } : {}),
+    ...(exitNode ? { 'proxy-groups': [{ name: targetName, type: 'select', use: ['subscription'], filter: only(exitNode) }] }
+      : multi && node ? { 'proxy-groups': [node] } : {}),
     rules: [`MATCH,${targetName}`],
   };
   publish('config.yaml', JSON.stringify(config, null, 2));
