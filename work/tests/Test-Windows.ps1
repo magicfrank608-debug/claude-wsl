@@ -5,9 +5,11 @@ param(
     [Parameter(Mandatory)][string]$Mihomo,
     # new: a first installation through the panel, then every function. Enough for most changes.
     # update, replace: the same functions after updating or replacing the first public version.
-    # components, maintain: only adding components, or updating all packages and reinstalling.
+    # components, maintain: only adding components, or updating all packages.
+    # reinstall: only the effect on another distribution, then a reinstallation.
+    # uninstall: another folder takes over the settings, then removes everything.
     # resume: the first installation fails half-way and the panel continues it.
-    [ValidateSet('new', 'update', 'replace', 'components', 'maintain', 'resume')][string]$Case = 'new',
+    [ValidateSet('new', 'update', 'replace', 'components', 'maintain', 'reinstall', 'uninstall', 'resume')][string]$Case = 'new',
     [string]$OldSource,         # Checkout of the first public version, for update and replace
     [string]$OldImage           # Snapshot of its installation. Created when missing
 )
@@ -78,16 +80,19 @@ if ($Case -in 'update', 'replace') {
     & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/projects/keep.txt
     if ($Case -eq 'replace') {
         Step 'replace the old version'
-        Invoke-Script 'Setup.ps1' @('-Reinstall', '-Yes', '-Components', 'core', '-Image', $Image)
+        Invoke-Script 'Setup.ps1' @('-Reinstall', '-Yes', '-Components', 'core', '-Image', $Image, '-Mihomo', $Mihomo)
     } else {
         Step 'update the old version'
-        Invoke-Script 'Setup.ps1' @('-Yes')
+        # The new case downloads mihomo itself. GitHub limits how often a shared address may ask.
+        Invoke-Script 'Setup.ps1' @('-Yes', '-Mihomo', $Mihomo)
     }
     & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/test -s /home/claude/projects/keep.txt
     Confirm-That ($LASTEXITCODE -eq 0) 'projects are kept'
-} elseif ($Case -in 'components', 'maintain') {
+} elseif ($Case -in 'components', 'maintain', 'reinstall', 'uninstall') {
     Step 'install the core'
     Invoke-Script 'Setup.ps1' @('-Yes', '-Components', 'core', '-ExpectedIp', $public, '-Image', $Image, '-Mihomo', $Mihomo)
+    # This machine is thrown away, so packages need not reach the disk one by one.
+    & wsl.exe -d Claude-WSL -u root --exec /bin/sh -c 'echo force-unsafe-io >/etc/dpkg/dpkg.cfg.d/test'
 } elseif ($Case -eq 'resume') {
     # apt reaches nothing through this proxy, so Ubuntu is there but the Linux account is not.
     foreach ($again in @(), @('-Reinstall')) {
@@ -226,7 +231,7 @@ try {
         Invoke-Launcher 'Run' @('/usr/local/bin/claude-verify-network')
     }
 
-    if ($Case -eq 'new') {
+    if ($Case -eq 'reinstall') {
         Step 'another distribution shares the network'
         & wsl.exe --import Claude-Other (Join-Path $scratch 'other') $Image --version 2
         Write-Host "other distribution online while Claude-WSL runs: $(Test-OtherDistribution)"
@@ -235,18 +240,29 @@ try {
     Step 'stop'
     Invoke-Launcher 'Stop'
     Confirm-That (!(Get-NetTCPConnection -State Listen -LocalPort 17897 -ErrorAction SilentlyContinue)) 'the dedicated proxy stopped'
-    if ($Case -eq 'new') {
+    if ($Case -eq 'reinstall') {
         Confirm-That (Test-OtherDistribution) 'the other distribution is online again after stop'
         & wsl.exe --unregister Claude-Other
-    }
 
-    if ($Case -eq 'new') {
+        Step 'one-command reinstallation'
+        & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/projects/keep.txt
+        & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/.claude/keep.txt
+        Set-NetFirewallRule -Name Claude-WSL-Proxy -Program 'C:\old\mihomo.exe'
+        Invoke-Script 'Setup.ps1' @('-Reinstall', '-Yes', '-Components', 'core')
+        $program = (Get-NetFirewallRule -Name Claude-WSL-Proxy | Get-NetFirewallApplicationFilter).Program
+        Confirm-That ($program -eq (Join-Path $root 'runtime\proxy\mihomo.exe')) 'the firewall rule follows the project'
+        Invoke-Launcher 'Run' @('/bin/bash', '-c', 'test -s ~/projects/keep.txt && test -s ~/.claude/keep.txt && test ! -e /usr/bin/xfce4-session')
+        Write-Host 'ok   personal files are restored into a new system'
+        Invoke-Launcher 'Claude' @('--version')
+        Invoke-Launcher 'Stop'
+    }
+    if ($Case -eq 'uninstall') {
         Step 'a new version in another folder takes over'
         Invoke-Launcher 'Init'
         $copy = Join-Path $scratch 'new folder'
         $null = New-Item -ItemType Directory -Path (Join-Path $copy 'runtime')
         foreach ($item in 'outputs', 'panel', 'work', 'Claude-WSL.cmd') { Copy-Item -LiteralPath (Join-Path $root $item) -Destination $copy -Recurse }
-        foreach ($item in 'prepare-proxy.cjs', 'subscription.cjs', 'clash-groups.cjs', 'vendor', 'node') { Copy-Item -LiteralPath (Join-Path $root "runtime/$item") -Destination (Join-Path $copy 'runtime') -Recurse }
+        foreach ($item in 'prepare-proxy.cjs', 'subscription.cjs', 'clash-groups.cjs', 'vendor') { Copy-Item -LiteralPath (Join-Path $root "runtime/$item") -Destination (Join-Path $copy 'runtime') -Recurse }
         $newProxy = Join-Path $copy 'runtime\proxy\mihomo.exe'
         & (Join-Path $copy 'outputs/Setup.ps1') -Adopt
         Confirm-That ($LASTEXITCODE -eq 0 -and (Get-NetFirewallRule -Name Claude-WSL-Proxy | Get-NetFirewallApplicationFilter).Program -eq $newProxy) 'settings and firewall rule moved'
@@ -264,20 +280,6 @@ try {
         Confirm-That (!(Test-Path -LiteralPath (Split-Path -Parent $newProxy))) 'the proxy and its settings are gone'
         $archive = (Get-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'Claude-WSL-Backup/pending.json') -Raw | ConvertFrom-Json).archive
         Confirm-That ((& tar.exe -tzf $archive) -contains 'projects/keep.txt') 'personal files are in the backup'
-    }
-
-    if ($Case -eq 'maintain') {
-        Step 'one-command reinstallation'
-        & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/projects/keep.txt
-        & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/.claude/keep.txt
-        Set-NetFirewallRule -Name Claude-WSL-Proxy -Program 'C:\old\mihomo.exe'
-        Invoke-Script 'Setup.ps1' @('-Reinstall', '-Yes', '-Components', 'core')
-        $program = (Get-NetFirewallRule -Name Claude-WSL-Proxy | Get-NetFirewallApplicationFilter).Program
-        Confirm-That ($program -eq (Join-Path $root 'runtime\proxy\mihomo.exe')) 'the firewall rule follows the project'
-        Invoke-Launcher 'Run' @('/bin/bash', '-c', 'test -s ~/projects/keep.txt && test -s ~/.claude/keep.txt && test ! -e /usr/bin/xfce4-session')
-        Write-Host 'ok   personal files are restored into a new system'
-        Invoke-Launcher 'Claude' @('--version')
-        Invoke-Launcher 'Stop'
     }
     Write-Host "`nAll Windows tests passed."
 } finally {
