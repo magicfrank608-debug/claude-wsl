@@ -147,7 +147,7 @@ function Install-Distribution {
     Copy-GuestSources
     $options = @('--ip', $ExpectedIp, '--with', $Components)
     if ($Proxy) { $options += @('--proxy', $Proxy) }
-    Invoke-Guest (@('/bin/bash', "$stage/work/linux/bootstrap.sh") + $options) '安装未完成。修正上面的错误后重新运行 setup 即可继续。'
+    Invoke-Guest (@('/bin/bash', "$stage/work/linux/bootstrap.sh") + $options) '安装未完成。如果提示网络不可达，先运行 wsl --shutdown（会关闭所有 WSL 发行版）。然后重新运行 setup 即可继续。'
 }
 function Update-Distribution {
     Write-Host '更新会重启 Claude-WSL，其中正在运行的程序会被结束。主目录里你改过的配置会保留，被替换的文件会先备份。'
@@ -184,6 +184,7 @@ try {
     }
     if (!$Components -and !$installed) { $Components = 'gui' }
     if ($installed) { Update-Distribution } else { Install-Distribution }
+    if ($installed) { & $wsl -d $name -u root --exec /usr/local/sbin/claude-egress-guard remove }
     & $wsl --terminate $name
     Install-Proxy
     Install-FirewallRule

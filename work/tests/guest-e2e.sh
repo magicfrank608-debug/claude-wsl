@@ -126,8 +126,15 @@ claude-remote-control status | grep -q '"rdp": true' && echo 'ok   RDP transport
 claude-remote-control stop >/dev/null
 runuser -u claude -- python3 -c 'import gi; gi.require_version("Gtk", "3.0"); print("ok   clipboard bridge dependencies")'
 
+echo '== remove'
+$guard remove
+if nft list table inet claude_egress >/dev/null 2>&1; then echo 'FAIL the rules are still loaded'; exit 1; fi
+sleep 6
+if nft list table inet claude_egress >/dev/null 2>&1; then echo 'FAIL the monitor restored the rules'; exit 1; fi
+echo 'ok   rules are gone before the distribution stops'
+
 echo '== a broken pin keeps the network closed'
-kill "$(cat /run/claude-egress-guard/monitor.pid)"; echo broken >/etc/claude-workspace/expected-egress-ip
+echo broken >/etc/claude-workspace/expected-egress-ip
 $guard boot; sleep 6
 expect 'unreadable pin' False boot_or_policy_change False
 echo 'All guest tests passed.'

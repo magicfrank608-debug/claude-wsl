@@ -469,8 +469,15 @@ elif action == 'set-exit':
         temp.chmod(0o644)
         temp.replace(PIN)
         close_gate('exit_changed')
+elif action == 'remove':
+    # Every WSL distribution shares this network namespace, and the rules outlive the
+    # distribution. Only for the moment before it is terminated.
+    with Lock():
+        if monitor_alive():
+            os.kill(int((STATE / 'monitor.pid').read_text()), signal.SIGKILL)
+        call(['/usr/sbin/nft', 'delete', 'table', 'inet', 'claude_egress'])
 elif action == 'close':
     with Lock():
         close_gate(sys.argv[2] if len(sys.argv) > 2 else 'manual_close')
 else:
-    raise SystemExit('Expected boot, ensure, resume, set-exit, close, monitor or status.')
+    raise SystemExit('Expected boot, ensure, resume, set-exit, close, remove, monitor or status.')

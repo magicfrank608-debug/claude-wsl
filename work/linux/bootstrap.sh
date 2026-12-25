@@ -31,7 +31,7 @@ deploy=$here/../rebuild/guest/deploy.py
 # Packages must not start services during installation.
 install -m 0755 "$here/policy-rc.d" /usr/sbin/policy-rc.d
 export DEBIAN_FRONTEND=noninteractive
-apt_options=(-o Acquire::Languages=none -o Acquire::Retries=3)
+apt_options=(-o Acquire::Languages=none -o Acquire::Retries=3 -o APT::Update::Error-Mode=any)
 if [[ -n "$proxy_url" ]]; then
     apt_options+=(-o "Acquire::http::Proxy=$proxy_url" -o "Acquire::https::Proxy=$proxy_url")
 fi

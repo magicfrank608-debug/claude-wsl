@@ -110,6 +110,8 @@ function Initialize-DedicatedProxy {
 $taskLock = Open-ProxyLock
 try {
     if ($Mode -eq 'Stop') {
+        # The firewall rules are shared with other distributions and would survive the shutdown.
+        & wsl.exe -d Claude-WSL -u root --exec /usr/local/sbin/claude-egress-guard remove
         & wsl.exe --terminate Claude-WSL
         if ($LASTEXITCODE -ne 0) { throw 'Could not stop Claude-WSL.' }
         $listener = Get-ProxyListener

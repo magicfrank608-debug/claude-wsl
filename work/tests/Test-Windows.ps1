@@ -106,9 +106,21 @@ try {
     Step 'online verification'
     Invoke-Launcher 'Run' @('/usr/local/bin/claude-verify-network')
 
+    if ($Add) {
+        Step 'another distribution shares the network'
+        & wsl.exe --import Claude-Other (Join-Path $scratch 'other') $Image --version 2
+        & wsl.exe -d Claude-Other -u root --exec /usr/bin/python3 -c "import socket;socket.create_connection(('1.1.1.1',443),5)" | Out-Null
+        Write-Host "other distribution online while Claude-WSL runs: $($LASTEXITCODE -eq 0)"
+    }
+
     Step 'stop'
     Invoke-Launcher 'Stop'
     Confirm-That (!(Get-NetTCPConnection -State Listen -LocalPort 17897 -ErrorAction SilentlyContinue)) 'the dedicated proxy stopped'
+    if ($Add) {
+        & wsl.exe -d Claude-Other -u root --exec /usr/bin/python3 -c "import socket;socket.create_connection(('1.1.1.1',443),5)"
+        Confirm-That ($LASTEXITCODE -eq 0) 'the other distribution is online again after stop'
+        & wsl.exe --unregister Claude-Other
+    }
 
     if ($Add) {
         # The steps of the README section about reinstalling.

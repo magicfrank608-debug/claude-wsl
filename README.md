@@ -47,6 +47,8 @@ Claude-WSL.cmd stop
 wsl --unregister Claude-WSL
 ```
 
+`stop` 不能省，它会清除断网规则，否则新装的环境无法联网。漏掉时运行 `wsl --shutdown` 即可。
+
 更新代码后按“安装”一节重新运行 `Claude-WSL.cmd setup`。`runtime/proxy/` 不受影响，留在原目录就不用重填代理。换新目录时，把整个 `runtime/proxy/` 复制过去。
 
 恢复项目：用 `Claude-WSL.cmd import-files` 导入备份，然后在 `Claude-WSL.cmd shell` 里运行：
@@ -85,6 +87,7 @@ tar -xzf ~/Downloads/Imports/*/claude-projects.tar.gz -C ~
 
 ## 限制
 
+- 所有 WSL 2 发行版共用一个网络。Claude-WSL 运行时，其他发行版（包括 Docker Desktop 的）也不能直接联网。用 `Claude-WSL.cmd stop` 停止后恢复；如果是被 `wsl --terminate` 等其他方式结束的，运行 `wsl --shutdown` 恢复。
 - 发行版名 `Claude-WSL`、Linux 账户 `claude`（UID 1000）和端口 17897 是固定的。
 - 代理服务器须填 IPv4 地址，不支持域名。
 - 不支持 ARM 和 WSL 镜像网络模式。
