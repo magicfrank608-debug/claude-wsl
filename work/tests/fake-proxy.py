@@ -1,6 +1,7 @@
 """CONNECT proxy whose HTTPS sites report the address in DIRECTORY/reply, or hang.
 
-DIRECTORY/reply-HOST overrides the answer of one site.
+DIRECTORY/reply-HOST overrides the answer of one site. DIRECTORY/delay holds every new
+connection for that many seconds, like a slow chain of proxies.
 """
 import pathlib
 import socket
@@ -28,6 +29,8 @@ def serve(connection):
     try:
         host = request(connection).split()[1].decode().rsplit(':', 1)[0]
         connection.sendall(b'HTTP/1.1 200 OK\r\n\r\n')
+        if (directory / 'delay').exists():
+            time.sleep(float((directory / 'delay').read_text()))
         connection = tls.wrap_socket(connection, server_side=True)
         while True:
             request(connection)

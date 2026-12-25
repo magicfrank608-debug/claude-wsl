@@ -7,7 +7,7 @@ Claude Code / 浏览器 → 只有回环的网络空间 → 出口守卫 → 订
 ```
 
 - **隔离**：程序所在的网络空间没有外网网卡，绕不过代理，也看不到 Windows 磁盘。
-- **守卫**：每 5 秒从两个站点核对出口 IP，其中一个没响应时由第三个站点顶上。地址不符立即断网，连续两次凑不齐两个正确答复也断网。守卫本身停止后，内核会在 12 秒内自动断网。
+- **守卫**：每 5 秒从两个站点核对出口 IP，其中一个没响应时由第三个站点顶上。地址不符立即断网，凑不齐两个正确答复时先重试，距上次核验超过 12 秒仍不行就断网。守卫本身停止后，内核也会在 12 秒内自动断网。
 - **控制面板**：配置代理和固定 IP、查看状态、一键断网。
 
 ## 安装
@@ -22,6 +22,8 @@ Claude Code / 浏览器 → 只有回环的网络空间 → 出口守卫 → 订
 
 其余自动完成：下载 Ubuntu、安装 Linux 环境、核验固定 IP、安装 Claude。装好后点“启动 Claude Code”，第一次使用需要登录。缺少 WSL 时，界面上会出现“自动安装 WSL”按钮。
 
+安装时的下载先走 Windows 的“系统代理”，再试界面里填的节点，都不通才直接连接，中断后会接着下载。mihomo 要先下载好才能读取订阅，所以这一个文件只能走系统代理或直连。直连 GitHub 不通的话，请在开始前打开 Clash Verge 的“系统代理”。
+
 ## 更新
 
 界面打开时会自动检查新版本，也可以点右上方的“检查更新”。
@@ -34,6 +36,8 @@ Claude Code / 浏览器 → 只有回环的网络空间 → 出口守卫 → 订
 Ubuntu 安全补丁、Node.js、Firefox 和 Claude Desktop 用 `.\Claude-WSL update` 更新，结束时会列出新旧版本。Claude Code 会自己更新。
 
 想彻底重来，就点“删除并重新安装”。它会先备份项目、Claude 登录状态、Git 和 SSH 设置，装好后自动恢复，其他文件会丢失。它还会关闭所有 WSL 程序，包括 Docker Desktop。备份在 `%LOCALAPPDATA%\Claude-WSL-Backup`，里面有登录信息，确认没问题后请自行删除。
+
+安装中途失败或被关掉时，重新打开界面，点“**继续安装**”就会接着装。中断的安装里还没有个人文件，也可以直接“删除并重新安装”。
 
 用 Git 克隆的，运行 `git pull` 后同样双击打开。
 
@@ -51,6 +55,12 @@ Ubuntu 安全补丁、Node.js、Firefox 和 Claude Desktop 用 `.\Claude-WSL upd
 | `apps` | Cursor、Codex、ChatGPT、Devin、Chrome 的软件源和隔离启动器 |
 | `android` | 把安卓模拟器或设备接入同一出口 |
 | `devdata` | MySQL、Redis、MinIO 的启动脚本。程序文件只在离线发布包中 |
+
+## 出错时
+
+在程序文件夹里打开 PowerShell，运行 `.\Claude-WSL diagnose`。它会把安装进行到哪一步、网络、代理和守卫的状态、最近的报错收进一个文本文件，保存在“下载”文件夹并打开。装到一半、WSL 启动不了或没有管理员权限时也能用。
+
+密码、订阅链接、节点、公网 IP、用户名和 Wi-Fi 名会自动去掉。文件只留在你的电脑上，发给别人之前请先看一遍。
 
 ## 命令行（可选）
 
@@ -106,7 +116,9 @@ Ubuntu 安全补丁、Node.js、Firefox 和 Claude Desktop 用 `.\Claude-WSL upd
 node --test work/tests/test-panel.cjs
 node work/tests/test-mihomo.cjs /path/to/mihomo
 python3 work/tests/test-import.py
+pwsh -NoProfile -File work/tests/Test-Diagnose.ps1
 docker run --rm --privileged -v "$PWD:/src:ro" ubuntu:24.04 bash /src/work/tests/guest-e2e.sh
+work/tests/setup-resume.sh /path/to/ubuntu-24.04-wsl-amd64.wsl   # 安装中断后的继续和重装，需要 Docker 和 pwsh
 ```
 
 在 Windows 上另外运行 `powershell.exe -NoProfile -File .\work\tests\Test-ProxyRestart.ps1`。GitHub Actions 还会在真实的 Windows 和 WSL 2 上运行 `Test-Windows.ps1`，覆盖安装、面板、隔离、导入、应用安装和更新。它会改动系统，只适合一次性机器。

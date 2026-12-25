@@ -25,7 +25,7 @@ function publish(file, data) {
 }
 
 async function main() {
-  const [gateway, sourceIp, physicalInterface] = process.argv.slice(2);
+  const [gateway, sourceIp, physicalInterface, print] = process.argv.slice(2);
   if (!checkOnly && (!net.isIPv4(gateway) || !net.isIPv4(sourceIp) || !physicalInterface))
     throw new Error('Expected gateway IPv4, WSL source IPv4 and physical interface.');
   const sources = ['subscription.json', 'upstreams.json', 'node.json'].filter(f => fs.existsSync(path.join(privateDir, f)));
@@ -113,6 +113,8 @@ async function main() {
       : multi && node ? { 'proxy-groups': [node, ...helpers] } : {}),
     rules: [`MATCH,${targetName}`],
   };
+  // For Download-Proxy.cjs, which must not replace the files of a running proxy.
+  if (print === '--print') return void process.stdout.write(JSON.stringify(config));
   publish('config.yaml', JSON.stringify(config, null, 2));
   publish('binding.json', JSON.stringify({gateway, sourceIp, physicalInterface}));
 }

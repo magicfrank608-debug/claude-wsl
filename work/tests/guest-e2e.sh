@@ -17,7 +17,8 @@ if [[ "${1:-}" != inside ]]; then
     cat "$work/resolv.conf" >/etc/resolv.conf
     userdel -r ubuntu 2>/dev/null || true  # Container images ship this user; WSL images do not.
     echo '== install core only'
-    bash "$src/work/linux/bootstrap.sh" --ip 8.8.8.8 >"$work/apt.log" 2>&1 --with core || { tail -40 "$work/apt.log"; exit 1; }
+    bash "$src/work/linux/bootstrap.sh" --ip 8.8.8.8 --proxy http://127.0.0.1:9 >"$work/apt.log" 2>&1 --with core || { tail -40 "$work/apt.log"; exit 1; }
+    grep -q 'Connecting directly' "$work/apt.log" && echo 'ok   an unreachable proxy does not stop the installation'
     tail -2 "$work/apt.log"
     grep -q claude-workspace /home/claude/.bashrc
     [[ -x "$guard" && ! -e /usr/local/bin/claude-browser && ! -e /etc/claude-remote-desktop ]]
@@ -49,7 +50,7 @@ if [[ "${1:-}" != inside ]]; then
     ip -n e2e route add default via "$gateway"
     echo 8.8.8.8 >"$work/reply"
     python3 "$src/work/tests/fake-proxy.py" "$gateway" "$work" &
-    trap 'kill %1; ip netns delete e2e' EXIT
+    trap 'kill %1 2>/dev/null || true; ip netns delete e2e' EXIT
     sleep 1
     ip netns exec e2e bash "$0" inside "$work"
     exit
@@ -100,11 +101,22 @@ echo 9.9.9.9 >"$work/reply-ipv4.icanhazip.com"; sleep 7
 expect 'closes when a single site sees another address' False egress_check_failed False
 rm "$work"/reply-*; sleep 18
 expect 'reopens after the site is right again' True verified True
-reply hang
+echo 2001:4860:4860::8888 >"$work/reply-ipv4.icanhazip.com"; sleep 7
+expect 'closes when a site sees an IPv6 address' False egress_check_failed False
+rm "$work"/reply-*; sleep 18
+expect 'reopens after that' True verified True
+reply busy  # An answer without an address, at once.
 for _ in {1..60}; do sleep 0.2; if $guard status | grep -q check_unanswered; then break; fi; done
-workspace init >/dev/null
-$guard status | grep -q '"open": true'; echo 'ok   another start during a missed check keeps the gate open'
-sleep 16
+workspace init >/dev/null &
+start=$!
+sleep 2
+kill -0 "$start"; expect 'another start during a missed check waits for the next one' True check_unanswered True
+reply 8.8.8.8
+wait "$start"
+expect 'and then succeeds without closing the gate' True verified True
+reply busy; sleep 11
+expect 'quick failures within the lease keep the gate open' True check_unanswered True
+sleep 7
 expect 'closes on an outage' False egress_check_failed False
 reply 8.8.8.8; sleep 18
 expect 'reopens after three good checks' True verified True
@@ -115,14 +127,21 @@ $guard close manual_close; sleep 12
 $guard explain | grep -q 手动断网; echo 'ok   the reason is explained'
 runuser -u claude -- claude-egress-line | grep -q 手动断网; echo 'ok   the status line explains it inside'
 expect 'stays closed after a manual close' False manual_close False
+echo 2.5 >"$work/delay"
 workspace init >/dev/null
-expect 'resumes on request' True verified True
+expect 'resumes on request through a slow exit' True verified True
+rm "$work/delay"
 
 echo '== change the exit'
 $guard set-exit 9.9.9.9
 expect 'closed while unverified' False exit_changed False
 if workspace init >/dev/null 2>"$work/error"; then echo 'FAIL the old address was accepted'; exit 1; fi
 grep -q '8.8.8.8，预期是 9.9.9.9' "$work/error"; echo 'ok   a failed start names both addresses'
+reply busy
+if workspace init >/dev/null 2>"$work/error"; then echo 'FAIL an exit without answers was accepted'; exit 1; fi
+grep -q '检测站点没有响应' "$work/error"
+if grep -q 自动联网 "$work/error"; then echo 'FAIL promises a recovery that needs the user'; exit 1; fi
+echo 'ok   a failed first start says that the user must retry'
 reply 9.9.9.9
 workspace init >/dev/null
 sleep 11
@@ -155,6 +174,12 @@ claude-remote-control ensure >/dev/null
 claude-remote-control status | grep -q '"rdp": true' && echo 'ok   RDP transport starts'
 claude-remote-control stop >/dev/null
 runuser -u claude -- python3 -c 'import gi; gi.require_version("Gtk", "3.0"); print("ok   clipboard bridge dependencies")'
+
+echo '== no proxy on Windows'
+$guard close manual_close
+pkill -f fake-proxy.py
+if workspace init >/dev/null 2>"$work/error"; then echo 'FAIL started without a proxy'; exit 1; fi
+grep -q 17897 "$work/error"; echo 'ok   a missing Windows proxy is named'
 
 echo '== remove'
 $guard remove

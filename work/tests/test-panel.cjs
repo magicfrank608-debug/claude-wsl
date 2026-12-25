@@ -27,14 +27,14 @@ async function fixture(t, overrides = {}) {
   fs.copyFileSync(path.join(project, 'work/rebuild/guest/components.json'), path.join(root, 'work/rebuild/guest/components.json'));
   fs.mkdirSync(path.join(root, 'work/linux'));
   if (overrides.version) fs.writeFileSync(path.join(root, 'version.txt'), overrides.version);
-  const calls = [];
+  const calls = [], jobs = [];
   const log = name => async (...a) => { calls.push(name === 'ip' ? `ip ${a[0]}` : name); return ok; };
   const system = {
     distro: async () => 'running', hasProxyBinary: () => true, protect: log('protect'), closeGate: log('close'),
-    setEgressIp: log('ip'), start: log('start'), stop: log('stop'),
+    setEgressIp: log('ip'), start: log('start'), stop: log('stop'), saveJob: (_, job) => { jobs.push(job); },
     guardStatus: async () => ({ ...ok, out: JSON.stringify({ open: true, monitor_alive: true, expected_ip: '8.8.8.8', kernel_lease: 'elements = { 172.20.0.1 }' }) }),
     checks: async () => ({ ...ok, out: '[{"Name":"Node.js","Ok":true,"Detail":"22","Later":false}]' }),
-    guestComponents: async () => ({ ...ok, out: '["core"]' }),
+    guestState: async () => ({ ...ok, out: 'complete\n["core"]' }),
     ...overrides,
   };
   const { server, token } = createPanel({ root, system, restart: () => calls.push('restart') });
@@ -48,7 +48,7 @@ async function fixture(t, overrides = {}) {
     req.on('error', reject); req.end(data && JSON.stringify(data));
   });
   const json = f => JSON.parse(fs.readFileSync(path.join(dir, f)));
-  return { dir, calls, request, json };
+  return { dir, calls, jobs, request, json };
 }
 
 test('apply closes the gate before changing anything and reopens last', async t => {
@@ -201,6 +201,20 @@ test('a failing script marks its step and shows the last lines', async t => {
   assert.equal(job.ok, false);
   assert.deepEqual(job.steps.map(s => [s.name, s.state]), [['更新 Linux 环境', 'failed']]);
   assert.match(job.steps[0].detail, /something broke/);
+  assert.deepEqual(f.jobs.map(j => [j.title, j.ok, j.log.at(-1)]), [['更新', false, 'something broke']]);
+});
+
+test('the last operations are kept for the diagnostic report', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jobs-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { saveJob } = require('../../panel/system.cjs');
+  saveJob(root, { title: 'no runtime folder', ok: true, steps: [] });
+  fs.mkdirSync(path.join(root, 'runtime'));
+  for (let i = 0; i < 7; i++) saveJob(root, { title: `job ${i}`, ok: i !== 6, steps: [{ name: 's', state: 'failed', detail: 'd' }], log: ['a', 'b'] });
+  const jobs = JSON.parse(fs.readFileSync(path.join(root, 'runtime/panel-jobs.json')));
+  assert.deepEqual(jobs.map(j => j.title), ['job 2', 'job 3', 'job 4', 'job 5', 'job 6']);
+  assert.deepEqual(jobs.map(j => j.log.length), [0, 0, 0, 0, 2]);
+  assert.match(jobs[4].at, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
 });
 
 test('destructive and malformed installation requests are refused', async t => {
@@ -212,11 +226,45 @@ test('destructive and malformed installation requests are refused', async t => {
   assert.equal((await f.request('/api/repair', { what: 'x' })).status, 400);
 });
 
-test('the environment lists components without starting a stopped distribution', async t => {
-  const f = await fixture(t, { distro: async () => 'stopped', guestComponents: () => assert.fail('booted') });
+test('an installation that stopped half-way continues with the address of the page', async t => {
+  const seen = [];
+  const f = await fixture(t, { guestState: async () => ({ ...ok, out: 'unfinished' }), setup: async (root, args) => { seen.push(args); return ok; } });
+  // Left behind by an earlier installation; the distribution knows better.
   fs.writeFileSync(path.join(f.dir, '../components.json'), '["core","gui"]');
-  const e = (await f.request('/api/environment')).json();
-  assert.deepEqual(e.installed, ['core', 'gui']);
+  assert.deepEqual((await f.request('/api/environment')).json().unfinished, []);
+  const refused = await f.request('/api/install', { mode: 'update', components: ['core'] });
+  assert.equal(refused.status, 400);
+  assert.match(refused.text, /继续安装/);
+  for (const mode of ['update', 'install']) {
+    await f.request('/api/install', { mode, components: ['core', 'gui'], proxy: input() });
+    const job = await settled(f);
+    assert.deepEqual([job.title, job.ok, job.steps[0].name], ['继续安装', true, '保存代理设置'], JSON.stringify(job));
+  }
+  assert.deepEqual(seen, [1, 2].map(() => ['-Components', 'core,gui', '-ExpectedIp', '8.8.8.8']));
+});
+
+test('an update downloads only components that are new', async t => {
+  const seen = [];
+  let state = 'complete\n["core"]';
+  const f = await fixture(t, { distro: async () => 'stopped', guestState: async () => ({ ...ok, out: state }), setup: async (root, args) => { seen.push(args); return ok; } });
+  const update = async components => { await f.request('/api/install', { mode: 'update', components }); await settled(f); };
+  await update(['core', 'ssh']);
+  state = 'complete';  // The first releases kept no list.
+  await update(['core']);
+  assert.deepEqual(seen, [['-Components', 'ssh'], []]);
+});
+
+test('the environment lists components without starting a stopped distribution', async t => {
+  const f = await fixture(t, { distro: async () => 'stopped', guestState: () => assert.fail('booted') });
+  const record = value => fs.writeFileSync(path.join(f.dir, '../components.json'), value);
+  let e = (await f.request('/api/environment')).json();
+  assert.deepEqual([e.installed, e.unfinished], [null, null], 'nobody knows yet');
+  record('{"unfinished":["core","gui"]}');
+  e = (await f.request('/api/environment')).json();
+  assert.deepEqual([e.installed, e.unfinished, e.guestOutdated], [null, ['core', 'gui'], false]);
+  record('["core","gui"]');
+  e = (await f.request('/api/environment')).json();
+  assert.deepEqual([e.installed, e.unfinished], [['core', 'gui'], null]);
   assert.equal(e.components[0].name, 'core');
   assert.equal(e.checks[0].ok, true);
 });
@@ -331,4 +379,33 @@ test('updates are refused when there is nothing to do or it is unsafe', async t 
   const clone = await fixture(t, { version: '$Format:%H %cs$', latestVersion: async () => ({ ...ok, out: `${sha} 2026-12-01` }) });
   fs.mkdirSync(path.join(clone.dir, '../../.git'));
   assert.match((await clone.request('/api/update-project', {})).text, /git pull/);
+});
+
+test('the download proxy uses the system proxy, then the node, and spares the fixed exit', async t => {
+  const f = await fixture(t);
+  const root = path.join(f.dir, '../..');
+  fs.mkdirSync(path.join(root, 'outputs'));
+  fs.copyFileSync(path.join(project, 'outputs/Download-Proxy.cjs'), path.join(root, 'outputs/Download-Proxy.cjs'));
+  const make = (...more) => {
+    const r = spawnSync(process.execPath, [path.join(root, 'outputs/Download-Proxy.cjs'), '192.0.2.1', '17897', '192.0.2.2', 'http://archive.ubuntu.com/ubuntu/', ...more], { encoding: 'utf8' });
+    return { ...r, config: r.status === 0 && f.json('download.yaml') };
+  };
+  const last = c => c['proxy-groups'].at(-1).proxies;
+  assert.equal(make().status, 1, 'nothing to use');
+  assert.deepEqual(fs.readdirSync(f.dir), []);
+
+  let { config } = make('http://127.0.0.1:7890');
+  assert.deepEqual(config.proxies, [{ name: 'Windows system proxy', type: 'http', server: '127.0.0.1', port: 7890 }]);
+  assert.deepEqual([config['bind-address'], config['lan-allowed-ips']], ['192.0.2.1', ['192.0.2.2/32']]);
+
+  await f.request('/api/apply', input());
+  const r = make('http://127.0.0.1:7890');
+  assert.deepEqual(last(r.config), ['Windows system proxy', 'Upstream fallback']);
+  assert.doesNotMatch(JSON.stringify(r.config), /exit-secret/);
+  assert.doesNotMatch(r.stdout + r.stderr, /secret|198\.51/);
+  assert.ok(!fs.existsSync(path.join(f.dir, 'config.yaml')), 'the files of the dedicated proxy stay as they are');
+
+  await f.request('/api/apply', { ...input(), nodes: [] });
+  ({ config } = make());
+  assert.deepEqual([last(config), config.proxies.length], [['Pinned exit'], 1]);
 });

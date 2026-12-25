@@ -58,12 +58,21 @@ module.exports = {
   open: (root, name) => spawn(path.join(system32, 'cmd.exe'), ['/d', '/s', '/c', `"start "Claude-WSL" cmd.exe /d /s /c ""${path.join(root, 'Claude-WSL.cmd')}" ${name}""`],
     { stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).on('error', () => {}),
   assist: (root, what) => run(POWERSHELL, ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'outputs', 'Assist.ps1'), what], { timeout: 1800 * 1000 }),
-  guestComponents: () => guest(['/bin/cat', '/var/lib/claude-workstation-rebuild/components.json']),
+  // Starts the distribution. "complete" as in Test-Installed of Setup.ps1, then the components.
+  guestState: () => guest(['/bin/bash', '-c', 'if test -x ' + GUARD + ' && grep -q claude-egress-guard /etc/wsl.conf; then echo complete; cat /var/lib/claude-workstation-rebuild/components.json 2>/dev/null; else echo unfinished; fi; exit 0'], { timeout: 60000 }),
   hasProxyBinary: root => fs.existsSync(path.join(root, 'runtime', 'proxy', 'mihomo.exe')),
   proxyProgram: root => path.join(root, 'runtime', 'proxy', 'mihomo.exe'),
   fetchProxyProgram: root => run(POWERSHELL, script(root, ['-ProxyOnly']), { timeout: 600000 }),
   latestVersion: root => run(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'outputs', 'Update-Project.ps1'), '-Action', 'Check'], { timeout: 30000 }),
   updateProject: (root, sha) => run(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'outputs', 'Update-Project.ps1'), '-Action', 'Apply', '-Sha', sha], { timeout: 600000 }),
+  // For outputs/Diagnose.ps1. Otherwise the error is gone when this window closes.
+  saveJob(root, { title, ok, steps, log = [] }) {
+    const file = path.join(root, 'runtime', 'panel-jobs.json');
+    let jobs = [];
+    try { jobs = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+    jobs.push({ at: new Date().toLocaleString('sv'), title, ok, steps, log: ok ? [] : log.slice(-60) });
+    try { fs.writeFileSync(file, JSON.stringify(jobs.slice(-5), null, 1)); } catch {}
+  },
   // What Clash Verge runs right now, including groups added by its own scripts.
   clashVergeConfig: () => ['io.github.clash-verge-rev.clash-verge-rev', 'io.github.clash-verge-rev.clash-verge-rev.dev', 'clash-verge']
     .map(name => path.join(process.env.APPDATA || '', name, 'clash-verge.yaml')).find(file => fs.existsSync(file)) ?? null,

@@ -15,6 +15,7 @@ jobs:
       actions: read
     outputs:
       guest: ${{ steps.select.outputs.guest }}
+      resume: ${{ steps.select.outputs.resume }}
       windows: ${{ steps.select.outputs.windows }}
       wsl: ${{ steps.select.outputs.wsl }}
     steps:
@@ -42,6 +43,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: node --test work/tests/test-panel.cjs
       - run: python3 work/tests/test-import.py
+      - run: pwsh -NoProfile -File work/tests/Test-Diagnose.ps1
       - name: Routes through policy groups and chained nodes with the real mihomo
         env:
           GH_TOKEN: ${{ github.token }}
@@ -57,6 +59,18 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: docker run --rm --privileged -v "$PWD:/src:ro" ubuntu:24.04 bash /src/work/tests/guest-e2e.sh
+  resume:
+    needs: select
+    if: needs.select.outputs.resume == 'true'
+    # Interrupted installations, with the Ubuntu WSL image in Docker instead of WSL.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          base=https://releases.ubuntu.com/noble/
+          name=$(curl -fsS "${base}SHA256SUMS" | grep -oE 'ubuntu-24\.04[0-9.]*-wsl-amd64\.wsl' | tail -1)
+          curl -fsS -o "$RUNNER_TEMP/ubuntu.wsl" "$base$name"
+          work/tests/setup-resume.sh "$RUNNER_TEMP/ubuntu.wsl"
   windows:
     needs: select
     if: needs.select.outputs.windows == 'true'
@@ -69,6 +83,12 @@ jobs:
       - name: Every script parses in Windows PowerShell 5.1
         shell: cmd
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Syntax.ps1
+      - name: Downloads through the system proxy
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Download.ps1 -ChangeSystemProxy
+      - name: Diagnostic report without secrets
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Diagnose.ps1
       - name: Update of the program itself
         shell: cmd
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Update.ps1 ${{ github.repository }} ${{ github.event.pull_request.head.sha || github.sha }}

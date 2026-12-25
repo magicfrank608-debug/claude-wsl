@@ -30,6 +30,7 @@ if /I "%command%"=="update-desktop" goto update_desktop
 if /I "%command%"=="setup" goto setup
 if /I "%command%"=="reinstall" goto reinstall
 if /I "%command%"=="check" goto check
+if /I "%command%"=="diagnose" goto diagnose
 if /I "%command%"=="install-apps" goto install_apps
 if /I "%command%"=="panel" goto panel
 
@@ -73,6 +74,9 @@ exit /b 1
 goto finish
 :check
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0outputs\Setup.ps1" -CheckOnly
+goto finish
+:diagnose
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0outputs\Diagnose.ps1"
 goto finish
 :install_apps
 call :launch_start InstallApps
@@ -147,6 +151,7 @@ echo   clean-imports   List and delete earlier imports
 echo   forward PORT    Open a development server of the workspace in Windows
 echo.
 echo Maintain
+echo   diagnose        Collect errors and states in one file, without passwords
 echo   status          Show whether the network is open, and why not
 echo   maintenance     Open a root shell behind the fixed exit
 echo   update          Update Ubuntu, Node.js and the installed applications

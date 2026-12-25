@@ -6,7 +6,8 @@ param(
     # new: a first installation through the panel, then every function. Enough for most changes.
     # update, replace: the same functions after updating or replacing the first public version.
     # components, maintain: only adding components, or updating all packages and reinstalling.
-    [ValidateSet('new', 'update', 'replace', 'components', 'maintain')][string]$Case = 'new',
+    # resume: the first installation fails half-way and the panel continues it.
+    [ValidateSet('new', 'update', 'replace', 'components', 'maintain', 'resume')][string]$Case = 'new',
     [string]$OldSource,         # Checkout of the first public version, for update and replace
     [string]$OldImage           # Snapshot of its installation. Created when missing
 )
@@ -84,9 +85,22 @@ if ($Case -in 'update', 'replace') {
     }
     & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/test -s /home/claude/projects/keep.txt
     Confirm-That ($LASTEXITCODE -eq 0) 'projects are kept'
-} elseif ($Case -ne 'new') {
+} elseif ($Case -in 'components', 'maintain') {
     Step 'install the core'
     Invoke-Script 'Setup.ps1' @('-Yes', '-Components', 'core', '-ExpectedIp', $public, '-Image', $Image, '-Mihomo', $Mihomo)
+} elseif ($Case -eq 'resume') {
+    # apt reaches nothing through this proxy, so Ubuntu is there but the Linux account is not.
+    foreach ($again in @(), @('-Reinstall')) {
+        Step "a failed installation $again"
+        & $powershell -NoProfile -STA -ExecutionPolicy Bypass -File (Join-Path $root 'outputs/Setup.ps1') -Yes -ExpectedIp $public -Components core -Image $Image -Mihomo $Mihomo -Proxy http://127.0.0.1:9 @again
+        Confirm-That ($LASTEXITCODE -eq 1) 'it stops'
+        & wsl.exe -d Claude-WSL -u root --exec /usr/bin/test -e /home/claude
+        Confirm-That ($LASTEXITCODE -eq 1) 'before the Linux account exists'
+        & wsl.exe -d Claude-WSL -u root --exec /usr/bin/test -e /root/first
+        Confirm-That ($LASTEXITCODE -eq 1) 'in a new Ubuntu'
+        & wsl.exe -d Claude-WSL -u root --exec /usr/bin/touch /root/first
+    }
+    & wsl.exe --terminate Claude-WSL
 }
 
 Step 'local exit'
@@ -108,7 +122,7 @@ try {
 
     Step 'apply the configuration through the panel'
     # A new installation also goes through the panel, which downloads Ubuntu and mihomo.
-    $mode = if ($Case -eq 'new') { 'install' } elseif (!$functions) { 'connect' }
+    $mode = if ($Case -eq 'new') { 'install' } elseif ($Case -eq 'resume') { 'resume' } elseif (!$functions) { 'connect' }
     & node.exe (Join-Path $PSScriptRoot 'panel-live.cjs') $local $public $mode
     if ($LASTEXITCODE -ne 0) { throw 'Panel test failed.' }
 

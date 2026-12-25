@@ -6,23 +6,19 @@ $env:WSL_UTF8 = '1'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 $root = Split-Path -Parent $PSScriptRoot
 $wsl = Join-Path $env:SystemRoot 'System32/wsl.exe'
+. (Join-Path $PSScriptRoot 'Download.ps1')
 
 # A private copy of Node.js: no administrator rights and no change to PATH.
 function Install-Node {
     Write-Host '第一次使用，正在准备界面需要的 Node.js（约 30 MB）……'
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $base = 'https://nodejs.org/dist/latest-v22.x/'
-    $sums = (Invoke-WebRequest -UseBasicParsing -Uri ($base + 'SHASUMS256.txt')).Content
-    if ($sums -is [byte[]]) { $sums = [Text.Encoding]::UTF8.GetString($sums) }
-    $entry = [regex]::Match($sums, '(?m)^([0-9a-f]{64})\s+(node-v22[0-9.]+-win-x64\.zip)\s*$')
+    $entry = [regex]::Match((Get-WebText ($base + 'SHASUMS256.txt')), '(?m)^([0-9a-f]{64})\s+(node-v22[0-9.]+-win-x64\.zip)\s*$')
     if (!$entry.Success) { throw '没有找到 Node.js 下载。' }
     $work = Join-Path ([IO.Path]::GetTempPath()) ('claude-wsl-node-' + [Guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $work
     try {
         $archive = Join-Path $work 'node.zip'
-        & (Join-Path $env:SystemRoot 'System32/curl.exe') --fail --location --retry 3 --progress-bar --output $archive ($base + $entry.Groups[2].Value)
-        if ($LASTEXITCODE -ne 0) { throw '下载 Node.js 失败，请检查网络后重试。' }
-        if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $entry.Groups[1].Value) { throw 'Node.js 文件校验不一致，请重试。' }
+        Save-Download ($base + $entry.Groups[2].Value) $archive $entry.Groups[1].Value
         Expand-Archive -LiteralPath $archive -DestinationPath $work
         $target = Join-Path $root 'runtime/node'
         $null = New-Item -ItemType Directory -Force -Path $target
