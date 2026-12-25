@@ -12,7 +12,7 @@ $routeObjects=$routes | ConvertFrom-Json
 $gateway=($routeObjects | Where-Object dst -eq 'default' | Select-Object -First 1).gateway
 $parsedAddress=$null
 if(-not [Net.IPAddress]::TryParse([string]$gateway,[ref]$parsedAddress) -or $parsedAddress.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork){throw 'Invalid WSL IPv4 gateway.'}
-$command=switch($Mode){
+[string[]]$command=switch($Mode){
     'Shell' { @('/bin/bash','--noprofile','--norc') }
     'Check' { @('/usr/bin/python3','-c',@'
 import os,pathlib,socket,json
