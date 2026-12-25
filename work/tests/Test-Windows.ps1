@@ -3,16 +3,19 @@
 param(
     [Parameter(Mandatory)][string]$Image,
     [Parameter(Mandatory)][string]$Mihomo,
-    [string]$Components = 'core',
-    [string]$Add,
-    [string]$OldSource,         # Install this older checkout first
-    [switch]$Reinstall          # Then replace it instead of updating it
+    # new: a first installation through the panel, then every function. Enough for most changes.
+    # update, replace: the same functions after updating or replacing the first public version.
+    # components, reinstall: only what those two add to a core installation.
+    [ValidateSet('new', 'update', 'replace', 'components', 'reinstall')][string]$Case = 'new',
+    [string]$OldSource,         # Checkout of the first public version, for update and replace
+    [string]$OldImage           # Snapshot of its installation. Created when missing
 )
 $ErrorActionPreference = 'Stop'
 $env:WSL_UTF8 = '1'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).ProviderPath
 $powershell = (Get-Process -Id $PID).Path
+$functions = $Case -in 'new', 'update', 'replace'
 $scratch = Join-Path ([IO.Path]::GetTempPath()) 'claude-wsl-test'
 $null = New-Item -ItemType Directory -Force -Path $scratch
 function Step($Name) { Write-Host "`n== $Name" }
@@ -26,6 +29,10 @@ function Invoke-Launcher($Mode, [string[]]$Command) {
     # The offline report exits with 1 because the proxy is available; its checks are read instead.
     if ($LASTEXITCODE -ne 0 -and $Command -notcontains '--offline') { throw "$Mode failed with $LASTEXITCODE" }
 }
+function Test-OtherDistribution {
+    & wsl.exe -d Claude-Other -u root --exec /usr/bin/python3 -c "import socket;socket.create_connection(('1.1.1.1',443),5)" | Out-Null
+    $LASTEXITCODE -eq 0
+}
 function Confirm-That($Condition, $Text) {
     if (!$Condition) { throw "FAIL $Text" }
     Write-Host "ok   $Text"
@@ -36,31 +43,50 @@ $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-
 $local = (Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $route.InterfaceIndex | Select-Object -First 1).IPAddress
 Write-Host "PowerShell $($PSVersionTable.PSVersion)"
 
-Step 'first start without Node.js'
-& $powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'outputs/Assist.ps1') node
-Confirm-That ((& (Join-Path $root 'runtime/node/node.exe') --version) -like 'v22.*') 'a private Node.js is ready'
+if ($Case -eq 'new') {
+    Step 'first start without Node.js'
+    & $powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'outputs/Assist.ps1') node
+    Confirm-That ((& (Join-Path $root 'runtime/node/node.exe') --version) -like 'v22.*') 'a private Node.js is ready'
+}
 
 Step 'check'
 Invoke-Script 'Setup.ps1' @('-CheckOnly')
-if ($OldSource) {
-    $OldSource = (Resolve-Path -LiteralPath $OldSource).ProviderPath
-    & wsl.exe --import Claude-WSL (Join-Path $env:LOCALAPPDATA 'Claude-WSL-Distro') $Image --version 2
-    [IO.File]::WriteAllText((Join-Path $OldSource 'ip.txt'), $public)
-    Push-Location $OldSource
-    & wsl.exe -d Claude-WSL -u root --exec /bin/bash work/linux/bootstrap.sh ip.txt
-    if ($LASTEXITCODE -ne 0) { throw 'The old version could not be installed.' }
-    Pop-Location
-    & wsl.exe --terminate Claude-WSL
+if ($Case -in 'update', 'replace') {
+    $distribution = Join-Path $env:LOCALAPPDATA 'Claude-WSL-Distro'
+    if ($OldImage -and (Test-Path -LiteralPath $OldImage)) {
+        Step 'restore the installed old version'
+        & wsl.exe --import Claude-WSL $distribution $OldImage --version 2
+        if ($LASTEXITCODE -ne 0) { throw 'The snapshot could not be imported.' }
+    } else {
+        Step 'install the old version'
+        $OldSource = (Resolve-Path -LiteralPath $OldSource).ProviderPath
+        & wsl.exe --import Claude-WSL $distribution $Image --version 2
+        [IO.File]::WriteAllText((Join-Path $OldSource 'ip.txt'), $public)
+        Push-Location $OldSource
+        & wsl.exe -d Claude-WSL -u root --exec /bin/bash work/linux/bootstrap.sh ip.txt
+        if ($LASTEXITCODE -ne 0) { throw 'The old version could not be installed.' }
+        Pop-Location
+        & wsl.exe --terminate Claude-WSL
+        if ($OldImage) {
+            # It never changes, so later runs start from here.
+            Step 'save the installed old version'
+            & wsl.exe --export Claude-WSL $OldImage
+            if ($LASTEXITCODE -ne 0) { throw 'The snapshot could not be exported.' }
+        }
+    }
     & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/projects/keep.txt
-    if ($Reinstall) {
+    if ($Case -eq 'replace') {
         Step 'replace the old version'
-        Invoke-Script 'Setup.ps1' @('-Reinstall', '-Yes', '-Components', $Components, '-Image', $Image)
+        Invoke-Script 'Setup.ps1' @('-Reinstall', '-Yes', '-Components', 'core', '-Image', $Image)
     } else {
         Step 'update the old version'
         Invoke-Script 'Setup.ps1' @('-Yes')
     }
     & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/test -s /home/claude/projects/keep.txt
     Confirm-That ($LASTEXITCODE -eq 0) 'projects are kept'
+} elseif ($Case -ne 'new') {
+    Step 'install the core'
+    Invoke-Script 'Setup.ps1' @('-Yes', '-Components', 'core', '-ExpectedIp', $public, '-Image', $Image, '-Mihomo', $Mihomo)
 }
 
 Step 'local exit'
@@ -82,7 +108,8 @@ try {
 
     Step 'apply the configuration through the panel'
     # A new installation also goes through the panel, which downloads Ubuntu and mihomo.
-    & node.exe (Join-Path $PSScriptRoot 'panel-live.cjs') $local $public $(if (!$OldSource) { 'install' })
+    $mode = if ($Case -eq 'new') { 'install' } elseif (!$functions) { 'connect' }
+    & node.exe (Join-Path $PSScriptRoot 'panel-live.cjs') $local $public $mode
     if ($LASTEXITCODE -ne 0) { throw 'Panel test failed.' }
 
     Step 'isolation'
@@ -93,81 +120,84 @@ try {
     $failed = @($report.checks.PSObject.Properties | Where-Object { !$_.Value -and $_.Name -ne 'proxy_fails_when_unavailable' })
     Confirm-That (!$failed.Count) "isolation checks $($failed.Name)"
 
-    Step 'import files and folders'
-    $folder = Join-Path $scratch ('Folder ' + [char]0x4E2D + [char]0x6587)
-    $null = New-Item -ItemType Directory -Force -Path (Join-Path $folder 'sub')
-    $file = Join-Path $folder ('sub/file ' + [char]0x6587 + '.bin')
-    $bytes = New-Object byte[] 3000000
-    (New-Object Random 1).NextBytes($bytes)
-    [IO.File]::WriteAllBytes($file, $bytes)
-    $hash = (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant()
-    Invoke-Script 'Import-to-WSL.ps1' @('-Path', $file)
-    Invoke-Script 'Import-to-WSL.ps1' @('-Folder', '-Path', $folder)
-    $sums = @(& wsl.exe -d Claude-WSL -u claude --exec /usr/bin/find /home/claude/Downloads/Imports -name '*.bin' -exec /usr/bin/sha256sum '{}' '+')
-    Confirm-That (@($sums | Where-Object { $_ -like "*$hash*" }).Count -eq 2) 'both copies are identical'
+    if ($functions) {
+        Step 'import files and folders'
+        $folder = Join-Path $scratch ('Folder ' + [char]0x4E2D + [char]0x6587)
+        $null = New-Item -ItemType Directory -Force -Path (Join-Path $folder 'sub')
+        $file = Join-Path $folder ('sub/file ' + [char]0x6587 + '.bin')
+        $bytes = New-Object byte[] 3000000
+        (New-Object Random 1).NextBytes($bytes)
+        [IO.File]::WriteAllBytes($file, $bytes)
+        $hash = (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant()
+        Invoke-Script 'Import-to-WSL.ps1' @('-Path', $file)
+        Invoke-Script 'Import-to-WSL.ps1' @('-Folder', '-Path', $folder)
+        $sums = @(& wsl.exe -d Claude-WSL -u claude --exec /usr/bin/find /home/claude/Downloads/Imports -name '*.bin' -exec /usr/bin/sha256sum '{}' '+')
+        Confirm-That (@($sums | Where-Object { $_ -like "*$hash*" }).Count -eq 2) 'both copies are identical'
 
-    Step 'projects'
-    $project = Join-Path $scratch 'demo app'
-    if (Test-Path -LiteralPath $project) { Remove-Item -LiteralPath $project -Recurse -Force }
-    & git.exe init --quiet $project
-    [IO.File]::WriteAllText((Join-Path $project 'run.sh'), "#!/bin/sh`r`necho it runs`r`n")
-    [IO.File]::WriteAllText((Join-Path $project 'notes.txt'), "a`r`nb`r`n")
-    & git.exe -C $project -c core.autocrlf=true add -A
-    & git.exe -C $project -c user.name=t -c user.email=t@t commit --quiet -m x
-    $null = New-Item -ItemType Directory -Path (Join-Path $project 'node_modules/x'), (Join-Path $project 'real')
-    [IO.File]::WriteAllText((Join-Path $project 'node_modules/x/y.js'), 'y')
-    $null = New-Item -ItemType Junction -Path (Join-Path $project 'linked') -Target (Join-Path $project 'real')
-    Invoke-Script 'Import-to-WSL.ps1' @('-Project', '-Path', $project)
-    # Windows PowerShell drops double quotes inside arguments, so there are none.
-    Invoke-Launcher 'Run' @('/bin/bash', '-c',
-        'cd ~/projects/demo\ app && ./run.sh | grep -qx ''it runs'' && git status --porcelain | wc -l | grep -qx 0 && test ! -e node_modules && test ! -e linked')
-    Write-Host 'ok   a project with a junction and node_modules arrives ready to use'
-    Invoke-Script 'Manage-Projects.ps1' @('-Action', 'Export', '-Name', 'demo app', '-Destination', $scratch)
-    $zip = Get-ChildItem -LiteralPath $scratch -Filter 'demo app-*.zip' | Select-Object -Last 1
-    Expand-Archive -LiteralPath $zip.FullName -DestinationPath (Join-Path $scratch 'exported') -Force
-    Confirm-That (Test-Path -LiteralPath (Join-Path $scratch 'exported/demo app/notes.txt')) 'export writes a readable ZIP file'
+        Step 'projects'
+        $project = Join-Path $scratch 'demo app'
+        if (Test-Path -LiteralPath $project) { Remove-Item -LiteralPath $project -Recurse -Force }
+        & git.exe init --quiet $project
+        [IO.File]::WriteAllText((Join-Path $project 'run.sh'), "#!/bin/sh`r`necho it runs`r`n")
+        [IO.File]::WriteAllText((Join-Path $project 'notes.txt'), "a`r`nb`r`n")
+        & git.exe -C $project -c core.autocrlf=true add -A
+        & git.exe -C $project -c user.name=t -c user.email=t@t commit --quiet -m x
+        $null = New-Item -ItemType Directory -Path (Join-Path $project 'node_modules/x'), (Join-Path $project 'real')
+        [IO.File]::WriteAllText((Join-Path $project 'node_modules/x/y.js'), 'y')
+        $null = New-Item -ItemType Junction -Path (Join-Path $project 'linked') -Target (Join-Path $project 'real')
+        Invoke-Script 'Import-to-WSL.ps1' @('-Project', '-Path', $project)
+        # Windows PowerShell drops double quotes inside arguments, so there are none.
+        Invoke-Launcher 'Run' @('/bin/bash', '-c',
+            'cd ~/projects/demo\ app && ./run.sh | grep -qx ''it runs'' && git status --porcelain | wc -l | grep -qx 0 && test ! -e node_modules && test ! -e linked')
+        Write-Host 'ok   a project with a junction and node_modules arrives ready to use'
+        Invoke-Script 'Manage-Projects.ps1' @('-Action', 'Export', '-Name', 'demo app', '-Destination', $scratch)
+        $zip = Get-ChildItem -LiteralPath $scratch -Filter 'demo app-*.zip' | Select-Object -Last 1
+        Expand-Archive -LiteralPath $zip.FullName -DestinationPath (Join-Path $scratch 'exported') -Force
+        Confirm-That (Test-Path -LiteralPath (Join-Path $scratch 'exported/demo app/notes.txt')) 'export writes a readable ZIP file'
 
-    Step 'paste'
-    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-    $bitmap = New-Object Drawing.Bitmap 40, 30
-    [Windows.Forms.Clipboard]::SetImage($bitmap)
-    Invoke-Script 'Import-to-WSL.ps1' @('-Clipboard')
-    $pasted = [Windows.Forms.Clipboard]::GetText()
-    Confirm-That ($pasted -match '^/home/claude/Downloads/Imports/\S+/screenshot-\S+\.png$') "the clipboard holds the new path: $pasted"
-    $kind = (& wsl.exe -d Claude-WSL -u claude --exec /usr/bin/file $pasted) -join ''
-    Confirm-That ($kind -like '*PNG image data, 40 x 30*') 'the image is readable'
-    Invoke-Script 'Manage-Projects.ps1' @('-Action', 'Clean', '-Yes')
+        Step 'paste'
+        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+        $bitmap = New-Object Drawing.Bitmap 40, 30
+        [Windows.Forms.Clipboard]::SetImage($bitmap)
+        Invoke-Script 'Import-to-WSL.ps1' @('-Clipboard')
+        $pasted = [Windows.Forms.Clipboard]::GetText()
+        Confirm-That ($pasted -match '^/home/claude/Downloads/Imports/\S+/screenshot-\S+\.png$') "the clipboard holds the new path: $pasted"
+        $kind = (& wsl.exe -d Claude-WSL -u claude --exec /usr/bin/file $pasted) -join ''
+        Confirm-That ($kind -like '*PNG image data, 40 x 30*') 'the image is readable'
+        Invoke-Script 'Manage-Projects.ps1' @('-Action', 'Clean', '-Yes')
 
-    Step 'forward a development server'
-    $serve = Start-Process -FilePath wsl.exe -PassThru -WindowStyle Hidden -ArgumentList '-d Claude-WSL -u root --exec /usr/sbin/ip netns exec claude-work /usr/bin/python3 -m http.server 5173 --bind 127.0.0.1 --directory /etc/claude-workspace'
-    $forward = Start-Process -FilePath node.exe -PassThru -WindowStyle Hidden -ArgumentList ('"' + (Join-Path $root 'outputs/Forward-Port.cjs') + '" 5173')
-    try {
-        Start-Sleep -Seconds 4
-        $page = (Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:5173/' -TimeoutSec 20).Content
-        Confirm-That ($page -match 'network.nft') 'Windows opens the page'
-        $listening = @(Get-NetTCPConnection -State Listen -LocalPort 5173).LocalAddress
-        Confirm-That ("$listening" -eq '127.0.0.1') 'only this computer can reach it'
-    } finally { $forward, $serve | Stop-Process -Force -ErrorAction SilentlyContinue }
+        Step 'forward a development server'
+        $serve = Start-Process -FilePath wsl.exe -PassThru -WindowStyle Hidden -ArgumentList '-d Claude-WSL -u root --exec /usr/sbin/ip netns exec claude-work /usr/bin/python3 -m http.server 5173 --bind 127.0.0.1 --directory /etc/claude-workspace'
+        $forward = Start-Process -FilePath node.exe -PassThru -WindowStyle Hidden -ArgumentList ('"' + (Join-Path $root 'outputs/Forward-Port.cjs') + '" 5173')
+        try {
+            Start-Sleep -Seconds 4
+            $page = (Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:5173/' -TimeoutSec 20).Content
+            Confirm-That ($page -match 'network.nft') 'Windows opens the page'
+            $listening = @(Get-NetTCPConnection -State Listen -LocalPort 5173).LocalAddress
+            Confirm-That ("$listening" -eq '127.0.0.1') 'only this computer can reach it'
+        } finally { $forward, $serve | Stop-Process -Force -ErrorAction SilentlyContinue }
 
-    Step 'applications'
-    Invoke-Launcher 'InstallApps'
-    Invoke-Launcher 'Claude' @('--version')
-    $status = (& cmd.exe /d /c "`"$(Join-Path $root 'Claude-WSL.cmd')`" status") -join ''
-    Confirm-That ($status -match [regex]::Escape($public)) "status: $status"
-    $version = (& cmd.exe /d /c "`"$(Join-Path $root 'Claude-WSL.cmd')`" code `"demo app`" --version") -join ''
-    Confirm-That ($version -match 'Claude Code') "code PROJECT --version: $version"
+        Step 'applications'
+        Invoke-Launcher 'InstallApps'
+        Invoke-Launcher 'Claude' @('--version')
+        $status = (& cmd.exe /d /c "`"$(Join-Path $root 'Claude-WSL.cmd')`" status") -join ''
+        Confirm-That ($status -match [regex]::Escape($public)) "status: $status"
+        $version = (& cmd.exe /d /c "`"$(Join-Path $root 'Claude-WSL.cmd')`" code `"demo app`" --version") -join ''
+        Confirm-That ($version -match 'Claude Code') "code PROJECT --version: $version"
+    }
 
-    if ($Add) {
+    if ($Case -eq 'components') {
+        Step 'applications'
+        Invoke-Launcher 'InstallApps'
+
         Step 'update everything'
         Invoke-Script 'Start-WSL-Maintenance.ps1' @('-Mode', 'UpdateApps')
         $left = (& wsl.exe -d Claude-WSL -u root --exec /usr/bin/apt-get -s upgrade) -match '^Inst .*-security'
         Confirm-That (!$left) "no security update is left $left"
-    }
 
-    if ($Add) {
         Step 'add components to the running installation'
         & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/sed -i '1i# mine' /home/claude/.bashrc
-        Invoke-Script 'Setup.ps1' @('-Components', $Add, '-Yes')
+        Invoke-Script 'Setup.ps1' @('-Components', 'desktop,ssh,devtools', '-Yes')
         & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/grep -q '^# mine' /home/claude/.bashrc
         Confirm-That ($LASTEXITCODE -eq 0) 'edits in the home directory survive an update'
         Invoke-Launcher 'InstallApps'
@@ -175,26 +205,26 @@ try {
         Invoke-Launcher 'Run' @('/usr/bin/dpkg-query', '-W', 'claude-desktop', 'xfce4-session', 'xrdp')
     }
 
-    Step 'online verification'
-    Invoke-Launcher 'Run' @('/usr/local/bin/claude-verify-network')
+    if ($Case -ne 'reinstall') {
+        Step 'online verification'
+        Invoke-Launcher 'Run' @('/usr/local/bin/claude-verify-network')
+    }
 
-    if ($Add) {
+    if ($Case -eq 'new') {
         Step 'another distribution shares the network'
         & wsl.exe --import Claude-Other (Join-Path $scratch 'other') $Image --version 2
-        & wsl.exe -d Claude-Other -u root --exec /usr/bin/python3 -c "import socket;socket.create_connection(('1.1.1.1',443),5)" | Out-Null
-        Write-Host "other distribution online while Claude-WSL runs: $($LASTEXITCODE -eq 0)"
+        Write-Host "other distribution online while Claude-WSL runs: $(Test-OtherDistribution)"
     }
 
     Step 'stop'
     Invoke-Launcher 'Stop'
     Confirm-That (!(Get-NetTCPConnection -State Listen -LocalPort 17897 -ErrorAction SilentlyContinue)) 'the dedicated proxy stopped'
-    if ($Add) {
-        & wsl.exe -d Claude-Other -u root --exec /usr/bin/python3 -c "import socket;socket.create_connection(('1.1.1.1',443),5)"
-        Confirm-That ($LASTEXITCODE -eq 0) 'the other distribution is online again after stop'
+    if ($Case -eq 'new') {
+        Confirm-That (Test-OtherDistribution) 'the other distribution is online again after stop'
         & wsl.exe --unregister Claude-Other
     }
 
-    if ($Add) {
+    if ($Case -eq 'reinstall') {
         Step 'one-command reinstallation'
         & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/projects/keep.txt
         & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/.claude/keep.txt

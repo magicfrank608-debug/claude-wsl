@@ -1,4 +1,4 @@
-// Drives the real panel backend on Windows: node panel-live.cjs EXIT_SERVER PUBLIC_IP [install]
+// Drives the real panel backend on Windows: node panel-live.cjs EXIT_SERVER PUBLIC_IP [install|connect]
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { createPanel, listen } = require('../../panel/server.cjs');
@@ -45,6 +45,7 @@ async function main() {
   await step('apply opens the verified exit', 'apply', config);
   assert.equal((await call('status')).body.protected, true);
   assert.doesNotMatch(JSON.stringify((await call('config')).body), /test-password/);
+  if (mode === 'connect') return;  // Only the connection is needed.
   await step('manual close', 'close', {});
   assert.equal((await call('status')).body.protected, false);
   await step('a wrong expected address is refused', 'apply', { ...config, egressIp: '8.8.8.8' }, false);
