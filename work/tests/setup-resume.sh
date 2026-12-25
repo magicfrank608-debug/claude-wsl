@@ -64,8 +64,9 @@ reinstall)
     check 'no backup is pending' test ! -e "$LOCALAPPDATA/Claude-WSL-Backup/pending.json" ;;
 killed)
     (setup 1 "${new[@]}") >/dev/null &
-    until guest pgrep -x dpkg >/dev/null 2>&1; do sleep 0.1; done 2>/dev/null
-    sleep 0.5; wsl.exe --terminate Claude-WSL; wait
+    # Not the first dpkg process: apt also starts it to read settings.
+    until guest bash -c 'dpkg --audit | grep -q .' >/dev/null 2>&1; do jobs -r | grep -q . || break; sleep 0.1; done 2>/dev/null
+    wsl.exe --terminate Claude-WSL; wait
     check 'packages are half installed' bash -c 'wsl.exe -d Claude-WSL -u root --exec dpkg --audit | grep -q .'
     setup 0 "${new[@]}"
     check 'continues after a stop inside dpkg' complete ;;
