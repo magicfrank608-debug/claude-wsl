@@ -1,0 +1,102 @@
+# Full test on a DISPOSABLE Windows machine with WSL 2: setup, panel, guard, imports and applications.
+# A second mihomo on this machine plays the fixed exit, so the expected address is its own public one.
+param(
+    [Parameter(Mandatory)][string]$Image,
+    [Parameter(Mandatory)][string]$Mihomo,
+    [string]$Components = 'core',
+    [string]$Add
+)
+$ErrorActionPreference = 'Stop'
+$env:WSL_UTF8 = '1'
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
+$root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).ProviderPath
+$powershell = (Get-Process -Id $PID).Path
+$scratch = Join-Path ([IO.Path]::GetTempPath()) 'claude-wsl-test'
+$null = New-Item -ItemType Directory -Force -Path $scratch
+function Step($Name) { Write-Host "`n== $Name" }
+function Invoke-Script($Script, [string[]]$Arguments) {
+    & $powershell -NoProfile -STA -ExecutionPolicy Bypass -File (Join-Path $root "outputs/$Script") @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "$Script failed with $LASTEXITCODE" }
+}
+# In this process, because powershell.exe -File cannot pass arguments that start with a dash.
+function Invoke-Launcher($Mode, [string[]]$Command) {
+    & (Join-Path $root 'outputs/Start-Claude-WSL.ps1') -Mode $Mode -Command $Command
+    # The offline report exits with 1 because the proxy is available; its checks are read instead.
+    if ($LASTEXITCODE -ne 0 -and $Command -notcontains '--offline') { throw "$Mode failed with $LASTEXITCODE" }
+}
+function Confirm-That($Condition, $Text) {
+    if (!$Condition) { throw "FAIL $Text" }
+    Write-Host "ok   $Text"
+}
+
+$public = (Invoke-RestMethod -UseBasicParsing 'https://api.ipify.org').Trim()
+$route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1
+$local = (Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $route.InterfaceIndex | Select-Object -First 1).IPAddress
+Write-Host "PowerShell $($PSVersionTable.PSVersion)"
+
+Step 'check and setup'
+Invoke-Script 'Setup.ps1' @('-CheckOnly')
+Invoke-Script 'Setup.ps1' @('-Image', $Image, '-ExpectedIp', $public, '-Components', $Components, '-Mihomo', $Mihomo)
+
+Step 'local exit'
+$exitConfig = Join-Path $scratch 'exit.yaml'
+[IO.File]::WriteAllText($exitConfig, (@{
+    'socks-port'=11080; 'allow-lan'=$true; 'bind-address'=$local; mode='direct'; ipv6=$false; authentication=@('tester:test-password')
+} | ConvertTo-Json))
+$exitExe = Join-Path $scratch 'exit-proxy.exe'
+Copy-Item -LiteralPath $Mihomo -Destination $exitExe -Force
+$exit = Start-Process -FilePath $exitExe -ArgumentList @('-d', ('"' + $scratch + '"'), '-f', ('"' + $exitConfig + '"')) -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $scratch 'exit.log')
+try {
+    Start-Sleep -Seconds 4
+    Confirm-That (!$exit.HasExited) 'the local exit runs'
+
+    Step 'apply the configuration through the panel'
+    & node.exe (Join-Path $PSScriptRoot 'panel-live.cjs') $local $public
+    if ($LASTEXITCODE -ne 0) { throw 'Panel test failed.' }
+
+    Step 'isolation'
+    # Isolation, blocked direct connections, DNS and git through the exit. npm needs Node, installed later.
+    $report = (Invoke-Launcher 'Run' @('/usr/local/bin/claude-verify-network', '--offline')) -join "`n" | ConvertFrom-Json
+    Write-Host ($report.checks | Format-List | Out-String).Trim()
+    Confirm-That ($report.egress_ipv4 -eq $public) 'the workspace leaves through the exit'
+    $failed = @($report.checks.PSObject.Properties | Where-Object { !$_.Value -and $_.Name -ne 'proxy_fails_when_unavailable' })
+    Confirm-That (!$failed.Count) "isolation checks $($failed.Name)"
+
+    Step 'import files and folders'
+    $folder = Join-Path $scratch ('Folder ' + [char]0x4E2D + [char]0x6587)
+    $null = New-Item -ItemType Directory -Force -Path (Join-Path $folder 'sub')
+    $file = Join-Path $folder ('sub/file ' + [char]0x6587 + '.bin')
+    $bytes = New-Object byte[] 3000000
+    (New-Object Random 1).NextBytes($bytes)
+    [IO.File]::WriteAllBytes($file, $bytes)
+    $hash = (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant()
+    Invoke-Script 'Import-to-WSL.ps1' @('-Path', $file)
+    Invoke-Script 'Import-to-WSL.ps1' @('-Folder', '-Path', $folder)
+    $sums = @(& wsl.exe -d Claude-WSL -u claude --exec /usr/bin/find /home/claude/Downloads/Imports -name '*.bin' -exec /usr/bin/sha256sum '{}' '+')
+    Confirm-That (@($sums | Where-Object { $_ -like "*$hash*" }).Count -eq 2) 'both copies are identical'
+
+    Step 'applications'
+    Invoke-Launcher 'InstallApps'
+    Invoke-Launcher 'Claude' @('--version')
+
+    if ($Add) {
+        Step 'add components to the running installation'
+        & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/sed -i '1i# mine' /home/claude/.bashrc
+        Invoke-Script 'Setup.ps1' @('-Components', $Add, '-Yes')
+        & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/grep -q '^# mine' /home/claude/.bashrc
+        Confirm-That ($LASTEXITCODE -eq 0) 'edits in the home directory survive an update'
+        Invoke-Launcher 'InstallApps'
+        Invoke-Launcher 'Run' @('/opt/firefox/firefox', '--version')
+        Invoke-Launcher 'Run' @('/usr/bin/dpkg-query', '-W', 'claude-desktop', 'xfce4-session', 'xrdp')
+    }
+
+    Step 'online verification'
+    Invoke-Launcher 'Run' @('/usr/local/bin/claude-verify-network')
+
+    Step 'stop'
+    Invoke-Launcher 'Stop'
+    Confirm-That (!(Get-NetTCPConnection -State Listen -LocalPort 17897 -ErrorAction SilentlyContinue)) 'the dedicated proxy stopped'
+    Write-Host "`nAll Windows tests passed."
+} finally {
+    if (!$exit.HasExited) { Stop-Process -Id $exit.Id -Force }
+}
