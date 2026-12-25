@@ -1,6 +1,7 @@
 {
   "workspace": [
     "Claude-WSL.cmd",
+    "outputs/Assist.ps1",
     "outputs/Check-WSLg-Display.ps1",
     "outputs/Clipboard-Bridge.cs",
     "outputs/Clipboard-Bridge.ps1",

@@ -36,7 +36,11 @@ $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-
 $local = (Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $route.InterfaceIndex | Select-Object -First 1).IPAddress
 Write-Host "PowerShell $($PSVersionTable.PSVersion)"
 
-Step 'check and setup'
+Step 'first start without Node.js'
+& $powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'outputs/Assist.ps1') node
+Confirm-That ((& (Join-Path $root 'runtime/node/node.exe') --version) -like 'v22.*') 'a private Node.js is ready'
+
+Step 'check'
 Invoke-Script 'Setup.ps1' @('-CheckOnly')
 if ($OldSource) {
     $OldSource = (Resolve-Path -LiteralPath $OldSource).ProviderPath
@@ -57,9 +61,6 @@ if ($OldSource) {
     }
     & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/test -s /home/claude/projects/keep.txt
     Confirm-That ($LASTEXITCODE -eq 0) 'projects are kept'
-} else {
-    # Downloads Ubuntu and mihomo by itself.
-    Invoke-Script 'Setup.ps1' @('-ExpectedIp', $public, '-Components', $Components, '-Yes')
 }
 
 Step 'local exit'
@@ -75,7 +76,8 @@ try {
     Confirm-That (!$exit.HasExited) 'the local exit runs'
 
     Step 'apply the configuration through the panel'
-    & node.exe (Join-Path $PSScriptRoot 'panel-live.cjs') $local $public
+    # A new installation also goes through the panel, which downloads Ubuntu and mihomo.
+    & node.exe (Join-Path $PSScriptRoot 'panel-live.cjs') $local $public $(if (!$OldSource) { 'install' })
     if ($LASTEXITCODE -ne 0) { throw 'Panel test failed.' }
 
     Step 'isolation'

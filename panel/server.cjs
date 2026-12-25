@@ -11,6 +11,8 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
   let job = null;
 
   async function status() {
+    // Asking a distribution would start it, possibly while setup is deleting it.
+    if (job?.running && job.setup) return { distro: 'busy', proxyBinary: true, protected: false, guard: null, job };
     const distro = await system.distro();
     const result = { distro, proxyBinary: system.hasProxyBinary(root), protected: false, guard: null, job };
     if (distro !== 'running') return result;
@@ -30,9 +32,9 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
   }
 
   // One change at a time. Each step is visible to the page while it runs.
-  async function runJob(title, work) {
+  async function runJob(title, work, extra = {}) {
     if (job?.running) throw Object.assign(new Error('另一项操作正在进行。'), { status: 409 });
-    const current = job = { title, running: true, ok: null, steps: [] };
+    const current = job = { title, running: true, ok: null, steps: [], ...extra };
     const step = async (name, action) => {
       const entry = { name, state: 'running', detail: '' };
       current.steps.push(entry);
@@ -55,8 +57,65 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
 
   const requireBinary = () => {
     if (!system.hasProxyBinary(root))
-      throw new config.InputError('缺少 runtime/proxy/mihomo.exe，请先运行 .\\Claude-WSL setup。');
+      throw new config.InputError('缺少代理程序 mihomo，请先点“更新”。');
   };
+  // Setup.ps1 prints "== step" lines, curl prints percentages, everything else is the log.
+  async function runScript(execute) {
+    const current = job;
+    let rest = '';
+    const finish = state => { const s = current.steps.at(-1); if (s?.state === 'running') s.state = state; };
+    const line = text => {
+      const value = text.replace(/\0|\x1b\[[0-9;]*m/g, '').trim();
+      const percent = /(\d{1,3}(?:\.\d)?)%$/.exec(value);
+      if (percent && /^[#\s.\d%=O-]+$/.test(value)) { current.percent = Number(percent[1]); return; }
+      if (!value || /^[#=O\s-]+$/.test(value)) return;
+      current.percent = null;
+      if (value.startsWith('== ')) { finish('done'); current.steps.push({ name: value.slice(3), state: 'running', detail: '' }); }
+      current.log.push(value);
+      if (current.log.length > 400) current.log.shift();
+    };
+    const r = await execute(text => {
+      const lines = (rest + text).split(/\r\n|\n|\r/);
+      rest = lines.pop();
+      lines.forEach(line);
+    });
+    line(rest);
+    current.percent = null;
+    if (r.code !== 0) {
+      const detail = current.log.slice(-6).join('\n') || tail(r);
+      const last = current.steps.at(-1);
+      if (last?.state === 'running') Object.assign(last, { state: 'failed', detail }); else current.steps.push({ name: current.title, state: 'failed', detail });
+      throw new Error(detail);
+    }
+    finish('done');
+  }
+
+  const manifest = () => JSON.parse(fs.readFileSync(path.join(root, 'work', 'rebuild', 'guest', 'components.json'), 'utf8'));
+  async function environment() {
+    const [checks, distro] = await Promise.all([system.checks(root), system.distro()]);
+    let installed = null;
+    if (distro === 'running') { try { installed = JSON.parse((await system.guestComponents()).out); } catch {} }
+    if (!installed && distro !== 'missing') { try { installed = JSON.parse(fs.readFileSync(path.join(root, 'runtime', 'components.json'), 'utf8')); } catch {} }
+    let list = [];
+    try { list = JSON.parse(checks.out.slice(checks.out.indexOf('['))); } catch { list = [{ Name: '环境检查', Ok: false, Later: false, Detail: tail(checks) }]; }
+    return {
+      checks: list.map(c => ({ name: c.Name, ok: c.Ok, later: c.Later, detail: c.Detail })),
+      components: Object.entries(manifest()).map(([name, c]) => ({ name, label: c.label, about: c.about, requires: c.requires, offline: Boolean(c.offline) })),
+      distro, installed,
+    };
+  }
+  async function saveProxy(input) {
+    const { dir } = config.paths(root);
+    fs.mkdirSync(dir, { recursive: true });
+    const acl = await system.protect(dir);
+    if (acl.code !== 0) throw new Error('无法收紧私有目录权限：' + tail(acl));
+    return config.stage(root, input, true);
+  }
+  async function verifyExit() {
+    const s = await status();
+    if (!s.protected) throw new Error('环境已装好，但固定 IP 没有通过核验。请检查上面的代理信息，点“保存并应用”，成功后再点“重新安装应用”。');
+  }
+
   const start = step => step('启动代理并核验出口 IP', async () => {
     const r = await system.start(root);
     if (r.code === 0) return r;
@@ -65,7 +124,7 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
     const seen = [...new Set(probes.map(p => p.ip).filter(Boolean))];
     if (r.err) throw new Error(tail(r));
     if (seen.length) throw new Error(`网站看到的 IP 是 ${seen.join('、')}，与预期不符。`);
-    throw new Error('两个检测站点都没有响应。请检查代理的地址、端口和密码。如果都正确，重新运行 .\\Claude-WSL setup 检查防火墙规则。');
+    throw new Error('两个检测站点都没有响应。请检查代理的地址、端口和密码。如果都正确，点“更新”会重新检查防火墙规则。');
   });
 
   const actions = {
@@ -77,23 +136,63 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
         const distro = await system.distro();
         if (distro === 'running') await step('先断开当前网络', () => system.closeGate());
         let saved;
-        await step('写入代理配置', async () => {
-          const acl = await system.protect(config.paths(root).dir);
-          if (acl.code !== 0) throw new Error('无法收紧私有目录权限：' + tail(acl));
-          saved = config.stage(root, input, true);
-        });
+        await step('写入代理配置', async () => { saved = await saveProxy(input); });
         if (distro === 'missing')
           return note('启动代理并核验出口 IP', '未安装 Claude-WSL 发行版。代理配置已保存，公网出口 IP 需在部署发行版后再设置。');
         if (saved.egressIp) {
           await step('锁定公网出口 IP', async () => {
             const r = await system.setEgressIp(saved.egressIp);
             if (r.code !== 0 && /Expected boot/.test(r.err))
-              throw new Error('Linux 端版本过旧，请先运行 .\\Claude-WSL setup 更新。');
+              throw new Error('Linux 端版本过旧，请先点“更新”。');
             return r;
           });
         }
         await start(step);
       });
+    },
+    // Answers at once; the page follows the job through its status.
+    install: async input => {
+      const { mode, components = [], proxy, confirm } = input;
+      const known = manifest();
+      if (!['install', 'update', 'reinstall'].includes(mode)) throw new config.InputError('请求格式不正确。');
+      if (!Array.isArray(components) || components.some(c => !Object.hasOwn(known, c))) throw new config.InputError('有不认识的组件。');
+      if (mode === 'reinstall' && confirm !== true) throw new config.InputError('请先确认删除旧环境。');
+      const distro = await system.distro();
+      if (mode === 'install' && distro !== 'missing') throw new config.InputError('已经安装过了，请刷新页面。');
+      if (mode !== 'install' && distro === 'missing') throw new config.InputError('还没有安装，请刷新页面。');
+      let egressIp;
+      if (mode !== 'update') {
+        if (!proxy?.egressIp?.trim()) throw new config.InputError('请填写固定 IP（网站看到的地址）。');
+        ({ egressIp } = config.stage(root, proxy, false));
+      }
+      const args = [...(components.length ? ['-Components', components.join(',')] : []), ...(egressIp ? ['-ExpectedIp', egressIp] : []), ...(mode === 'reinstall' ? ['-Reinstall'] : [])];
+      const title = { install: '安装', update: '更新', reinstall: '重新安装' }[mode];
+      const running = runJob(title, async step => {
+        if (mode !== 'update') await step('保存代理设置', () => saveProxy(proxy));
+        await runScript(onText => system.setup(root, args, onText));
+        job.setup = false;
+        await step('确认固定 IP', verifyExit);
+      }, { setup: true, log: [], percent: null });
+      running.catch(() => {});
+      await Promise.race([running, new Promise(resolve => setTimeout(resolve, 50))]);
+      return job;
+    },
+    open: async ({ name }) => {
+      if (!['code', 'desktop', 'browser', 'files', 'trial', 'import-files', 'import-folder'].includes(name)) throw new config.InputError('请求格式不正确。');
+      system.open(root, name);
+      return { ok: true };
+    },
+    repair: ({ what }) => {
+      const title = { wsl: '安装 WSL', nat: '修改 WSL 网络模式' }[what];
+      if (!title) throw new config.InputError('请求格式不正确。');
+      return runJob(title, step => step(title, () => system.assist(root, what)));
+    },
+    shortcut: () => runJob('创建桌面快捷方式', step => step('创建桌面快捷方式', () => system.assist(root, 'shortcut'))),
+    apps: async () => {
+      const running = runJob('安装应用', () => runScript(onText => system.installApps(root, onText)), { log: ['== 安装应用'], percent: null });
+      running.catch(() => {});
+      job.steps.push({ name: '下载并安装应用', state: 'running', detail: '' });
+      return job;
     },
     start: () => { requireBinary(); return runJob('恢复网络', start); },
     close: () => runJob('立即断网', async (step, note) => {
@@ -143,6 +242,7 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
       if (!authorized(req)) return send(401, { error: '会话已失效，请用终端里显示的完整地址重新打开。' });
       const name = req.url.slice(5);
       if (req.method === 'GET' && name === 'status') return send(200, await status());
+      if (req.method === 'GET' && name === 'environment') return send(200, await environment());
       if (req.method === 'GET' && name === 'config') return send(200, config.publicView(config.paths(root).dir));
       if (req.method === 'POST' && Object.hasOwn(actions, name)) return send(200, await actions[name](await body(req)));
       send(404, { error: '不存在。' });
@@ -163,12 +263,12 @@ function listen(server, port) {
 }
 
 async function main() {
-  if (process.platform !== 'win32') throw new Error('请在 Windows 上运行：.\\Claude-WSL panel');
+  if (process.platform !== 'win32') throw new Error('请在 Windows 上双击 Claude-WSL.cmd');
   const system = require('./system.cjs');
   const { server, token } = createPanel({ root: path.join(__dirname, '..'), system });
   await listen(server, 17890).catch(() => listen(server, 0));
   const url = `http://127.0.0.1:${server.address().port}/#${token}`;
-  console.log(`控制面板已启动，仅本机可访问：\n  ${url}\n\n地址含访问令牌，请勿分享。关闭此窗口即退出面板，不影响正在运行的代理和守卫。`);
+  console.log(`界面已在浏览器中打开。使用界面时请保留此窗口，用完可以关闭，不影响正在运行的 Claude。\n\n如果浏览器没有打开，请复制这个地址（只能在本机使用，请勿分享）：\n  ${url}`);
   system.openBrowser(url);
 }
 

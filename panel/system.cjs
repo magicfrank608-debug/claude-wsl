@@ -9,7 +9,7 @@ const system32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
 const WSL = path.join(system32, 'wsl.exe');
 const POWERSHELL = path.join(system32, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
-function run(file, args, { input = '', timeout = 15000 } = {}) {
+function run(file, args, { input = '', timeout = 15000, onText } = {}) {
   return new Promise(resolve => {
     const child = spawn(file, args, { windowsHide: true, env: { ...process.env, WSL_UTF8: '1' } });
     let out = '', err = '', settled = false;
@@ -23,8 +23,8 @@ function run(file, args, { input = '', timeout = 15000 } = {}) {
       resolve({ code, out: clean(out), err: clean(message || err) });
     };
     const timer = setTimeout(() => { child.kill(); finish(-1, '操作超时。'); }, timeout);
-    child.stdout.setEncoding('utf8').on('data', d => { if (out.length < 200000) out += d; });
-    child.stderr.setEncoding('utf8').on('data', d => { if (err.length < 200000) err += d; });
+    child.stdout.setEncoding('utf8').on('data', d => { onText?.(d); if (out.length < 200000) out += d; });
+    child.stderr.setEncoding('utf8').on('data', d => { onText?.(d); if (err.length < 200000) err += d; });
     child.on('error', e => finish(-1, e.message));
     // Not 'close': mihomo inherits these pipes from the launcher and keeps them open.
     child.on('exit', code => setTimeout(() => finish(code), 200));
@@ -35,6 +35,7 @@ function run(file, args, { input = '', timeout = 15000 } = {}) {
 
 const guest = (args, options) => run(WSL, ['-d', DISTRO, '-u', 'root', '--exec', ...args], options);
 const names = r => r.out.split(/\r?\n/).map(s => s.trim());
+const script = (root, args) => ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'outputs', 'Setup.ps1'), ...args];
 const launcher = (root, mode, timeout) => run(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass',
   '-File', path.join(root, 'outputs', 'Start-Claude-WSL.ps1'), '-Mode', mode], { timeout });
 
@@ -49,6 +50,15 @@ module.exports = {
   setEgressIp: ip => guest([GUARD, 'set-exit', ip], { timeout: 30000 }),
   start: root => launcher(root, 'Init', 180000),
   stop: root => launcher(root, 'Stop', 60000),
+  checks: root => run(POWERSHELL, script(root, ['-CheckOnly', '-Json']), { timeout: 60000 }),
+  setup: (root, args, onText) => run(POWERSHELL, script(root, ['-Yes', ...args]), { timeout: 2 * 3600 * 1000, onText }),
+  installApps: (root, onText) => run(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+    path.join(root, 'outputs', 'Start-Claude-WSL.ps1'), '-Mode', 'InstallApps'], { timeout: 3600 * 1000, onText }),
+  // Programs get a console of their own, so they outlive the panel.
+  open: (root, name) => spawn(path.join(system32, 'cmd.exe'), ['/d', '/s', '/c', `"start "Claude-WSL" cmd.exe /d /s /c ""${path.join(root, 'Claude-WSL.cmd')}" ${name}""`],
+    { stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).on('error', () => {}),
+  assist: (root, what) => run(POWERSHELL, ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'outputs', 'Assist.ps1'), what], { timeout: 1800 * 1000 }),
+  guestComponents: () => guest(['/bin/cat', '/var/lib/claude-workstation-rebuild/components.json']),
   hasProxyBinary: root => fs.existsSync(path.join(root, 'runtime', 'proxy', 'mihomo.exe')),
   // Same ACL as Initialize-ProxyInputs.ps1: SYSTEM, Administrators and the current user.
   async protect(dir) {

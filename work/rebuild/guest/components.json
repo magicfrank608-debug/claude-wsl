@@ -1,6 +1,7 @@
 {
   "core": {
-    "about": "隔离网络、出口守卫、终端和 Claude Code。始终安装。",
+    "label": "基础环境",
+    "about": "Claude Code 和固定 IP 保护。必须安装。",
     "requires": [],
     "packages": [
       "bzip2",
@@ -21,7 +22,8 @@
     ]
   },
   "gui": {
-    "about": "Claude Desktop、Firefox、文件管理器、中文输入法和文件查看器，窗口经 WSLg 显示。",
+    "label": "图形界面",
+    "about": "Claude Desktop、Firefox 浏览器、文件管理器和中文输入法。推荐安装。",
     "requires": [
       "core"
     ],
@@ -56,7 +58,8 @@
     ]
   },
   "desktop": {
-    "about": "独立的 Xfce 桌面，带剪贴板同步，可经 RDP 在本机或 Tailscale 远程使用。",
+    "label": "Xfce 桌面",
+    "about": "完整的 Linux 桌面，也可以从其他电脑远程连接。",
     "requires": [
       "gui"
     ],
@@ -80,7 +83,8 @@
     ]
   },
   "ssh": {
-    "about": "隔离环境内的 SSH 服务，供 Windows 上的 Cursor 或 T3 Code 接入。",
+    "label": "SSH 接入",
+    "about": "让 Windows 上的 Cursor 连接进来写代码。",
     "requires": [
       "core"
     ],
@@ -89,7 +93,8 @@
     ]
   },
   "apps": {
-    "about": "Cursor、Codex、ChatGPT、Devin 和 Chrome 的软件源与隔离启动器。应用本身另行安装。",
+    "label": "更多应用",
+    "about": "Cursor、Codex、ChatGPT、Devin 和 Chrome 的专用入口。应用本身需要另外安装。",
     "requires": [
       "desktop"
     ],
@@ -103,7 +108,8 @@
     ]
   },
   "android": {
-    "about": "把安卓模拟器或设备接入同一固定出口。",
+    "label": "安卓接入",
+    "about": "让安卓模拟器或手机使用同一个固定 IP。",
     "requires": [
       "core"
     ],
@@ -113,10 +119,12 @@
     ]
   },
   "devdata": {
+    "label": "开发数据库",
     "about": "用户态 MySQL、Redis 和 MinIO 的启动脚本。程序文件只包含在离线发布包中。",
     "requires": [
       "core"
     ],
-    "packages": []
+    "packages": [],
+    "offline": true
   }
 }

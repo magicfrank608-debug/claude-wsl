@@ -15,6 +15,8 @@ $taskRuntime = Join-Path $taskRoot 'runtime'
 $taskPrivate = Join-Path $taskRuntime 'proxy'
 $taskExe = Join-Path $taskPrivate 'mihomo.exe'
 $env:WSL_UTF8 = '1'
+# Tasks and other launchers do not pass through Claude-WSL.cmd, which adds the private Node.js.
+if (!(Get-Command node.exe -ErrorAction SilentlyContinue)) { $env:PATH += ';' + (Join-Path $taskRuntime 'node') }
 
 
 # binding.json describes the generated configuration. Only this receipt describes a

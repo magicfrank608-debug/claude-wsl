@@ -70,7 +70,7 @@ function load(dir) {
   const many = read(dir, 'upstreams.json');
   const one = read(dir, 'node.json');
   const nodes = many ?? (one ? [one] : []);
-  if (!Array.isArray(nodes) || !nodes.every(isObject)) throw new InputError('上游配置格式不正确。');
+  if (!Array.isArray(nodes) || !nodes.every(isObject)) throw new InputError('中转代理配置格式不正确。');
   const exit = read(dir, 'exit.json');
   if (exit !== null && !isObject(exit)) throw new InputError('exit.json 格式不正确。');
   return { nodes, exit };
@@ -99,9 +99,9 @@ function build(input, previous) {
   const nodes = input.nodes.map((raw, i) => {
     if (!isObject(raw)) throw new InputError('请求格式不正确。');
     const name = text(raw.name);
-    const label = `上游 ${i + 1}${name ? `（${name}）` : ''}`;
+    const label = `中转代理 ${i + 1}${name ? `（${name}）` : ''}`;
     if (!name) throw new InputError(`${label}：请填写名称。`);
-    if (RESERVED_NAMES.has(name)) throw new InputError(`${label}：这个名称是保留字。`);
+    if (RESERVED_NAMES.has(name)) throw new InputError(`${label}：这个名称不能用。`);
     if (names.has(name)) throw new InputError(`${label}：名称重复。`);
     names.add(name);
     if (!TYPES.includes(raw.type)) throw new InputError(`${label}：不支持的协议。`);
@@ -129,7 +129,7 @@ function build(input, previous) {
     return node;
   });
 
-  const label = '固定出口';
+  const label = '固定 IP 代理';
   if (!['socks5', 'http'].includes(input.exit.type)) throw new InputError(`${label}：协议须为 socks5 或 http。`);
   const target = { type: input.exit.type, server: text(input.exit.server), port: port(input.exit.port, label) };
   if (!net.isIPv4(target.server)) throw new InputError(`${label}：服务器须为 IPv4 地址。`);
@@ -140,7 +140,7 @@ function build(input, previous) {
   const exit = { ...kept, ...target, ...(username ? { username, password: secret } : {}), ...(target.type === 'socks5' ? { udp: false } : {}) };
 
   const egressIp = text(input.egressIp);
-  if (egressIp && !isPublicIPv4(egressIp)) throw new InputError('公网出口 IP 须为公网 IPv4 地址。');
+  if (egressIp && !isPublicIPv4(egressIp)) throw new InputError('固定 IP 须为公网 IPv4 地址。');
   return { nodes, exit, egressIp };
 }
 

@@ -9,7 +9,8 @@ param(
     [string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Claude-WSL-Distro'),
     [switch]$Reinstall,          # Back up personal files, delete the old installation, install and restore
     [switch]$Yes,                # Ask nothing
-    [switch]$CheckOnly
+    [switch]$CheckOnly,
+    [switch]$Json                # With -CheckOnly: print the result for the control panel
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -27,6 +28,8 @@ $pending = Join-Path $backups 'pending.json'  # A backup that still has to be re
 $stage = '/var/lib/claude-workstation-rebuild/source'
 $wsl = Join-Path $env:SystemRoot 'System32/wsl.exe'
 
+# The control panel shows these lines as steps.
+function Write-Phase([string]$Text) { Write-Host "`n== $Text" }
 function Get-Distributions {
     # Windows PowerShell turns redirected stderr into errors when the preference is Stop.
     $ErrorActionPreference = 'Continue'
@@ -45,12 +48,12 @@ function Get-Checks {
     }
     New-Check '处理器' ($env:PROCESSOR_ARCHITECTURE -eq 'AMD64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'AMD64') '需要 x64 Windows'
     $wslVersion = if (Test-Path -LiteralPath $wsl) { (& $wsl --version 2>$null | Select-Object -First 1) -replace '[^0-9.]', '' }
-    New-Check 'WSL 2' $wslVersion $(if ($wslVersion) { $wslVersion } else { '运行 wsl --install --no-distribution，再运行 wsl --update' })
+    New-Check 'WSL 2' $wslVersion $(if ($wslVersion) { $wslVersion } else { '还没有安装 Windows 的 Linux 支持' })
     $config = Join-Path $env:USERPROFILE '.wslconfig'
     $mode = if (Test-Path -LiteralPath $config) {
         [regex]::Match((Get-Content -LiteralPath $config -Raw), '(?im)^\s*networkingMode\s*=\s*"?(\w+)').Groups[1].Value
     }
-    New-Check 'WSL 网络模式' (!$mode -or $mode -eq 'nat') $(if ($mode) { "当前为 $mode，需要 NAT（在 .wslconfig 中删除 networkingMode）" } else { 'NAT' })
+    New-Check 'WSL 网络模式' (!$mode -or $mode -eq 'nat') $(if ($mode) { "当前为 $mode，需要 NAT" } else { 'NAT' })
     $node = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     $nodeVersion = if ($node) { (& $node.Source --version) -replace '^v', '' }
     New-Check 'Node.js' ($nodeVersion -and [version]$nodeVersion -ge [version]'18.16') $(if ($nodeVersion) { "$nodeVersion（需要 18.16 以上）" } else { '安装 Node.js 18.16 以上版本并加入 PATH' })
@@ -81,6 +84,7 @@ function Get-WebText([string]$Url) {
     if ($content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($content) } else { $content }
 }
 function Get-UbuntuImage {
+    Write-Phase '下载 Ubuntu'
     $base = 'https://releases.ubuntu.com/noble/'
     $entry = [regex]::Matches((Get-WebText ($base + 'SHA256SUMS')), '(?m)^([0-9a-f]{64})\s+\*?(ubuntu-24\.04[0-9.]*-wsl-amd64\.wsl)\s*$') | Select-Object -Last 1
     if (!$entry) { throw "没有在 $base 找到 WSL 镜像。可以手动下载后用 -Image 指定。" }
@@ -91,6 +95,7 @@ function Get-UbuntuImage {
     $target
 }
 function Get-Mihomo {
+    Write-Phase '下载 mihomo'
     $release = Get-WebText 'https://api.github.com/repos/MetaCubeX/mihomo/releases/latest' | ConvertFrom-Json
     $asset = $release.assets | Where-Object name -match '^mihomo-windows-amd64-compatible-v[0-9.]+\.zip$' | Select-Object -First 1
     if (!$asset -or $asset.digest -notmatch '^sha256:([0-9a-f]{64})$') { throw '没有找到可校验的 mihomo 发布文件。可以手动下载后用 -Mihomo 指定。' }
@@ -140,6 +145,7 @@ function Test-FirewallRule {
 # WSL reaches the proxy through Windows Firewall. mihomo listens only on the WSL gateway address.
 function Install-FirewallRule {
     if (Test-FirewallRule) { return }
+    Write-Phase '添加防火墙规则'
     $program = (Get-Item -LiteralPath $proxyExe).FullName.Replace("'", "''")
     # Dismissing the Windows prompt leaves a block rule, which wins over an allow rule.
     $command = @"
@@ -162,6 +168,7 @@ Remove-NetFirewallRule -Name '$firewallRule' -ErrorAction SilentlyContinue
 # Personal files of the old installation. The archive holds the Claude sign-in, so it stays
 # in the user's own profile.
 function Backup-Personal {
+    Write-Phase '备份个人文件'
     $null = New-Item -ItemType Directory -Force -Path $backups
     $archive = Join-Path $backups ('personal-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss') + '.tar.gz')
     & $wsl --terminate $name | Out-Null
@@ -185,6 +192,7 @@ function Backup-Personal {
     $archive
 }
 function Restore-Personal([string]$Archive) {
+    Write-Phase '恢复个人文件'
     $process = Start-NativeProcess $wsl -RedirectInput @('-d', $name, '-u', 'claude', '--exec', '/usr/bin/tar', '-xzf', '-', '-C', '/home/claude')
     $errors = $process.StandardError.ReadToEndAsync()
     $file = [IO.File]::OpenRead($Archive)
@@ -213,6 +221,7 @@ function Remove-Distribution {
     Write-Host "`n接下来会永久删除旧的 $name，其中没有备份的文件（例如下载目录和数据库）会丢失。" -ForegroundColor Yellow
     Write-Host '还会运行 wsl --shutdown，关闭包括 Docker Desktop 在内的所有 WSL 环境。请先保存工作。' -ForegroundColor Yellow
     if (!$Yes -and (Read-Host '输入 DELETE 确认') -cne 'DELETE') { throw '已取消，旧版没有删除。' }
+    Write-Phase '删除旧版'
     & (Join-Path $PSScriptRoot 'Start-Claude-WSL.ps1') -Mode Stop
     @{archive=$archive; ip=$ExpectedIp} | ConvertTo-Json | Set-Content -LiteralPath $pending -Encoding UTF8
     & $wsl --unregister $name
@@ -227,7 +236,7 @@ function Test-GateOpen {
 # Returns once the exit is verified. The user fills in the panel when no working proxy is saved.
 function Connect-Workspace {
     if (Test-Path -LiteralPath (Join-Path $proxyDirectory 'exit.json')) {
-        Write-Host '正在用已保存的代理核验出口……'
+        Write-Phase '核验固定 IP'
         & (Join-Path $PSScriptRoot 'Start-Claude-WSL.ps1') -Mode Init | Out-Null
         if ($LASTEXITCODE -eq 0) { return $true }
     }
@@ -246,6 +255,7 @@ function Install-Distribution {
         & $wsl --import $name $InstallDirectory $Image --version 2
         if ($LASTEXITCODE -ne 0) { throw '导入 Ubuntu 失败。' }
     }
+    Write-Phase '安装 Linux 环境'
     Copy-GuestSources
     $options = @('--ip', $ExpectedIp, '--with', $Components)
     if ($Proxy) { $options += @('--proxy', $Proxy) }
@@ -254,6 +264,7 @@ function Install-Distribution {
 function Update-Distribution {
     Write-Host '更新会重启 Claude-WSL，其中正在运行的程序会被结束。主目录里你改过的配置会保留，被替换的文件会先备份。'
     if (!$Yes -and (Read-Host '继续？输入 y 确认') -ne 'y') { throw '已取消。' }
+    Write-Phase '更新 Linux 环境'
     Copy-GuestSources
     $add = if ($Components) { @('--with', $Components) } else { @() }
     if ($Components) {
@@ -268,6 +279,7 @@ function Update-Distribution {
 
 try {
     $checks = @(Get-Checks)
+    if ($Json) { ConvertTo-Json -InputObject $checks -Compress; exit 0 }
     Write-Checks $checks
     if ($CheckOnly) { exit [int](@($checks | Where-Object { !$_.Ok -and !$_.Later }).Count -gt 0) }
     if ($checks | Where-Object { !$_.Ok -and !$_.Later }) { throw '请先解决标为“缺少”的项目。' }
@@ -293,6 +305,9 @@ try {
     if (!$Components -and !$installed) { $Components = 'gui' }
     if ($remove) { Remove-Distribution }
     if ($installed) { Update-Distribution } else { Install-Distribution }
+    # The panel shows the installed components without starting the distribution.
+    $selected = & $wsl -d $name -u root --exec /bin/cat /var/lib/claude-workstation-rebuild/components.json
+    if ($LASTEXITCODE -eq 0) { [IO.File]::WriteAllText((Join-Path $root 'runtime/components.json'), ($selected -join '')) }
     if ($installed) { & $wsl -d $name -u root --exec /usr/local/sbin/claude-egress-guard remove }
     & $wsl --terminate $name | Out-Null
     if (Test-Path -LiteralPath $pending) {
@@ -305,6 +320,7 @@ try {
         Write-Host "`n已安装，但还没有可用的代理。运行 .\Claude-WSL panel 填写代理，再运行 .\Claude-WSL install-apps。" -ForegroundColor Yellow
         exit 0
     }
+    Write-Phase '安装应用'
     & (Join-Path $PSScriptRoot 'Start-Claude-WSL.ps1') -Mode InstallApps
     if ($LASTEXITCODE -ne 0) { throw '应用没有装完。稍后运行 .\Claude-WSL install-apps 继续。' }
     Write-Host "`n全部完成。运行 .\Claude-WSL code 启动 Claude Code。" -ForegroundColor Green

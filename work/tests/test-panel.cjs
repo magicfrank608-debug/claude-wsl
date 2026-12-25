@@ -23,12 +23,16 @@ async function fixture(t, overrides = {}) {
   const dir = path.join(root, 'runtime/proxy');
   fs.mkdirSync(dir, { recursive: true });
   fs.copyFileSync(path.join(project, 'runtime/prepare-proxy.cjs'), path.join(root, 'runtime/prepare-proxy.cjs'));
+  fs.mkdirSync(path.join(root, 'work/rebuild/guest'), { recursive: true });
+  fs.copyFileSync(path.join(project, 'work/rebuild/guest/components.json'), path.join(root, 'work/rebuild/guest/components.json'));
   const calls = [];
   const log = name => async (...a) => { calls.push(name === 'ip' ? `ip ${a[0]}` : name); return ok; };
   const system = {
     distro: async () => 'running', hasProxyBinary: () => true, protect: log('protect'), closeGate: log('close'),
     setEgressIp: log('ip'), start: log('start'), stop: log('stop'),
     guardStatus: async () => ({ ...ok, out: JSON.stringify({ open: true, monitor_alive: true, expected_ip: '8.8.8.8', kernel_lease: 'elements = { 172.20.0.1 }' }) }),
+    checks: async () => ({ ...ok, out: '[{"Name":"Node.js","Ok":true,"Detail":"22","Later":false}]' }),
+    guestComponents: async () => ({ ...ok, out: '["core"]' }),
     ...overrides,
   };
   const { server, token } = createPanel({ root, system });
@@ -162,4 +166,55 @@ test('a failed verification names the address that sites saw', async t => {
   assert.match((await wrong.request('/api/start', {})).text, /9\.9\.9\.9/);
   const silent = await fixture(t, guard(null));
   assert.match((await silent.request('/api/start', {})).text, /没有响应/);
+});
+
+const settled = async f => { for (;;) { const { job } = (await f.request('/api/status')).json(); if (!job.running) return job; await new Promise(r => setTimeout(r, 10)); } };
+
+test('installation saves the proxy, follows the script and verifies the exit', async t => {
+  let distro = 'missing', seen;
+  const f = await fixture(t, {
+    distro: async () => distro,
+    setup: async (root, args, onText) => {
+      seen = args;
+      onText('== 下载 Ubuntu\r\n#####   12.5%\r'); onText('\r##### 100.0%\r\n\n== 安装'); onText(' Linux 环境\nGet:1 package\n');
+      distro = 'running';
+      return ok;
+    },
+  });
+  const r = await f.request('/api/install', { mode: 'install', components: ['core', 'gui'], proxy: input() });
+  assert.equal(r.status, 200, r.text);
+  const job = await settled(f);
+  assert.equal(job.ok, true, JSON.stringify(job));
+  assert.deepEqual(job.steps.map(s => s.name), ['保存代理设置', '下载 Ubuntu', '安装 Linux 环境', '确认固定 IP']);
+  assert.deepEqual(seen, ['-Components', 'core,gui', '-ExpectedIp', '8.8.8.8']);
+  assert.equal(f.json('exit.json').server, '203.0.113.1');
+  assert.ok(job.log.includes('Get:1 package') && !job.log.some(l => l.includes('%')));
+  assert.doesNotMatch(JSON.stringify(job), /secret/);
+});
+
+test('a failing script marks its step and shows the last lines', async t => {
+  const f = await fixture(t, { setup: async (root, args, onText) => { onText('== 更新 Linux 环境\nsomething broke\n'); return { code: 1, out: '', err: '' }; } });
+  await f.request('/api/install', { mode: 'update' });
+  const job = await settled(f);
+  assert.equal(job.ok, false);
+  assert.deepEqual(job.steps.map(s => [s.name, s.state]), [['更新 Linux 环境', 'failed']]);
+  assert.match(job.steps[0].detail, /something broke/);
+});
+
+test('destructive and malformed installation requests are refused', async t => {
+  const f = await fixture(t, { setup: () => assert.fail('started') });
+  const good = { mode: 'reinstall', components: [], proxy: input(), confirm: true };
+  for (const change of [{ confirm: false }, { confirm: undefined }, { components: ['core; rm'] }, { mode: 'install' }, { mode: 'x' }, { proxy: { ...input(), egressIp: '' } }])
+    assert.equal((await f.request('/api/install', { ...good, ...change })).status, 400, JSON.stringify(change));
+  assert.equal((await f.request('/api/open', { name: 'calc' })).status, 400);
+  assert.equal((await f.request('/api/repair', { what: 'x' })).status, 400);
+});
+
+test('the environment lists components without starting a stopped distribution', async t => {
+  const f = await fixture(t, { distro: async () => 'stopped', guestComponents: () => assert.fail('booted') });
+  fs.writeFileSync(path.join(f.dir, '../components.json'), '["core","gui"]');
+  const e = (await f.request('/api/environment')).json();
+  assert.deepEqual(e.installed, ['core', 'gui']);
+  assert.equal(e.components[0].name, 'core');
+  assert.equal(e.checks[0].ok, true);
 });

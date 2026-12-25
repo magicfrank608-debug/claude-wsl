@@ -12,37 +12,27 @@ Claude Code / 浏览器 → 只有回环的网络空间 → 出口守卫 → mih
 
 ## 安装
 
-需要 x64 Windows、[WSL 2](https://learn.microsoft.com/windows/wsl/install)（NAT 网络模式）、[Node.js](https://nodejs.org) 18.16 以上、Git，以及一个固定 IP 的 SOCKS5 或 HTTP 代理。在 PowerShell 里运行：
+全程不用命令行。你需要一台 x64 的 Windows 10 或 11 电脑，和一个固定 IP 代理（SOCKS5 或 HTTP）。
 
-```powershell
-git clone https://github.com/magicfrank608-debug/claude-wsl; cd claude-wsl; .\Claude-WSL setup
-```
+1. 下载 **[Claude-WSL 压缩包](https://github.com/magicfrank608-debug/claude-wsl/archive/refs/heads/main.zip)**，解压到一个长期保留的文件夹。
+2. 双击 **`Claude-WSL.cmd`**，浏览器会打开操作界面。如果 Windows 提示“已保护你的电脑”，点“更多信息”，再点“仍要运行”。
+3. 把供应商给的代理信息粘贴到“快速填写”，核对固定 IP。
+4. 勾选要安装的内容，点“**开始安装**”。中途会请求管理员权限，请点“是”。
 
-它会下载 Ubuntu 和 mihomo 并核对校验值，安装完成后打开控制面板。填好代理、核验通过后，会自动装好 Claude Code 和所选组件的应用。之后用 `.\Claude-WSL code` 启动。
+其余自动完成：下载 Ubuntu、安装 Linux 环境、核验固定 IP、安装 Claude。装好后点“启动 Claude Code”，第一次使用需要登录。缺少 WSL 时，界面上会出现“自动安装 WSL”按钮。
 
-过程中会请求一次管理员权限，用来添加防火墙规则，让 WSL 能访问专用代理。固定出口可用之前的下载使用 Windows 的普通网络。`.\Claude-WSL check` 只检查环境，不改动任何东西。
+## 从旧版更新
 
-## 更新
+1. 下载上面的压缩包，解压并**覆盖**原来的文件夹。代理设置会保留。
+2. 双击 `Claude-WSL.cmd`，点“**更新**”。
 
-在原来的项目目录里选一条运行。代理配置都会保留。
+想彻底重来，就点“删除并重新安装”。它会先备份项目、Claude 登录状态、Git 和 SSH 设置，装好后自动恢复，其他文件会丢失。它还会关闭所有 WSL 程序，包括 Docker Desktop。备份在 `%LOCALAPPDATA%\Claude-WSL-Backup`，里面有登录信息，确认没问题后请自行删除。
 
-**升级**，保留现有环境：
-
-```powershell
-git pull --rebase https://github.com/magicfrank608-debug/claude-wsl main; .\Claude-WSL setup
-```
-
-**重装**，删除旧版后全新安装：
-
-```powershell
-git pull --rebase https://github.com/magicfrank608-debug/claude-wsl main; .\Claude-WSL reinstall
-```
-
-重装会先备份项目、Claude 登录状态、Git 和 SSH 设置，检查备份完好后才请你确认删除，装好后自动恢复。其他文件不会保留。它会关闭所有 WSL 环境，包括 Docker Desktop。备份留在 `%LOCALAPPDATA%\Claude-WSL-Backup`，里面有登录信息，确认没问题后请自行删除。中途失败时，重新运行同一条命令会继续。
+用 Git 克隆的，运行 `git pull` 后同样双击打开。
 
 ## 组件
 
-`setup` 默认安装 `gui`。重新运行 `setup` 可以更新或添加组件，你在主目录里改过的配置会保留。
+默认安装 `gui`。以后可以在界面里勾选添加，你在主目录里改过的配置会保留。
 
 | 组件 | 内容 |
 | --- | --- |
@@ -54,23 +44,15 @@ git pull --rebase https://github.com/magicfrank608-debug/claude-wsl main; .\Clau
 | `android` | 把安卓模拟器或设备接入同一出口 |
 | `devdata` | MySQL、Redis、MinIO 的启动脚本。程序文件只在离线发布包中 |
 
-## 命令
+## 命令行（可选）
 
-运行 `.\Claude-WSL help` 查看全部命令。常用的有：
+界面能做的事也可以用命令完成，在 PowerShell 里运行 `.\Claude-WSL help` 查看。例如 `.\Claude-WSL code` 启动 Claude Code，`.\Claude-WSL maintenance` 打开经过固定出口的 root 终端。
 
-| 命令 | 作用 |
-| --- | --- |
-| `shell`、`code`、`desktop`、`browser` | 打开终端、Claude Code、Claude Desktop、浏览器 |
-| `import-files`、`import-folder` | 把 Windows 文件复制进去 |
-| `panel` | 打开控制面板 |
-| `maintenance` | 打开经过固定出口的 root 终端 |
-| `stop` | 停止发行版和专用代理 |
-
-手动断网后，守卫不会自行恢复。点面板的“恢复网络”，或运行任一启动命令，会重新核验并放行。
+手动断网后，保护不会自行解除。点“恢复网络”，或启动任一程序，会重新核验并放行。
 
 ## 限制
 
-- 所有 WSL 2 发行版共用一个网络。Claude-WSL 运行时，其他发行版（包括 Docker Desktop 的）也不能直接联网。用 `.\Claude-WSL stop` 停止后恢复；如果是被 `wsl --terminate` 等其他方式结束的，运行 `wsl --shutdown` 恢复。
+- 所有 WSL 2 发行版共用一个网络。Claude-WSL 运行时，其他发行版（包括 Docker Desktop 的）也不能直接联网。在界面点“全部停止”后恢复；如果是被 `wsl --terminate` 等其他方式结束的，运行 `wsl --shutdown` 恢复。
 - 发行版名 `Claude-WSL`、Linux 账户 `claude`（UID 1000）和端口 17897 是固定的。
 - 代理服务器须填 IPv4 地址，不支持域名。
 - 不支持 ARM 和 WSL 镜像网络模式。

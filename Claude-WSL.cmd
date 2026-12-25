@@ -1,8 +1,10 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
+rem A private Node.js downloaded on first use.
+set "PATH=%PATH%;%~dp0runtime\node"
 set "command=%~1"
-if not defined command set "command=shell"
+if not defined command set "command=panel"
 
 if /I "%command%"=="help" goto help
 if /I "%command%"=="shell" goto shell
@@ -23,7 +25,7 @@ if /I "%command%"=="setup" goto setup
 if /I "%command%"=="reinstall" goto reinstall
 if /I "%command%"=="check" goto check
 if /I "%command%"=="install-apps" goto install_apps
-if /I "%command%"=="panel" node.exe "%~dp0panel\server.cjs" & exit /b
+if /I "%command%"=="panel" goto panel
 
 echo Unknown command: %command%
 echo Run .\Claude-WSL help for available commands.
@@ -48,8 +50,15 @@ exit /b %errorlevel%
 call :launch_start Stop
 exit /b %errorlevel%
 :setup
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0outputs\Setup.ps1"
+:panel
+where /q node.exe || "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0outputs\Assist.ps1" node
+where /q node.exe || goto node_failed
+node.exe "%~dp0panel\server.cjs"
 goto finish
+:node_failed
+echo.
+pause
+exit /b 1
 :reinstall
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0outputs\Setup.ps1" -Reinstall
 goto finish
@@ -90,14 +99,13 @@ goto :eof
 echo Usage: .\Claude-WSL [command]
 echo.
 echo Set up
-echo   setup           Install, update or add components
-echo   reinstall       Back up, delete the old version, install and restore
+echo   setup, panel    Open the control panel: install, update, proxy and fixed IP (default)
+echo   reinstall       The same without the panel: back up, delete, install and restore
 echo   check           Check this computer without changing anything
-echo   panel           Configure the proxy and the fixed exit
 echo   install-apps    Install Claude Code and the selected applications
 echo.
 echo Use
-echo   shell           Open the isolated shell (default)
+echo   shell           Open the isolated shell
 echo   code            Start Claude Code
 echo   login           Sign in to Claude
 echo   desktop         Open Claude Desktop
