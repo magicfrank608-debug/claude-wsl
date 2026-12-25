@@ -62,6 +62,9 @@ module.exports = {
   hasProxyBinary: root => fs.existsSync(path.join(root, 'runtime', 'proxy', 'mihomo.exe')),
   proxyProgram: root => path.join(root, 'runtime', 'proxy', 'mihomo.exe'),
   fetchProxyProgram: root => run(POWERSHELL, script(root, ['-ProxyOnly']), { timeout: 600000 }),
+  // What Clash Verge runs right now, including groups added by its own scripts.
+  clashVergeConfig: () => ['io.github.clash-verge-rev.clash-verge-rev', 'io.github.clash-verge-rev.clash-verge-rev.dev', 'clash-verge']
+    .map(name => path.join(process.env.APPDATA || '', name, 'clash-verge.yaml')).find(file => fs.existsSync(file)) ?? null,
   // The link is an account token, so it travels through stdin and never appears in a command line.
   async downloadWithSystemProxy(url) {
     const r = await run(POWERSHELL, ['-NoProfile', '-Command', `$ProgressPreference='SilentlyContinue'

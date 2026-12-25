@@ -181,24 +181,29 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
       await Promise.race([running, new Promise(resolve => setTimeout(resolve, 50))]);
       return job;
     },
-    // With a link: load it for the form. Without: list the nodes of the saved subscription.
-    subscription: async ({ url }) => {
+    // With a link or a configuration: load it for the form. Without: list the saved subscription.
+    subscription: async ({ url, verge, content: given, name }) => {
       const { dir } = config.paths(root);
       const saved = subscription.readInfo(dir);
-      if (!url && !saved) throw new config.InputError('请粘贴订阅链接。');
-      if (url) { try { url = subscription.parseLink(url); } catch (e) { throw new config.InputError(e.message); } }
-      let nodes;
+      const file = verge ? system.clashVergeConfig() : null;
+      if (verge && !file) throw new config.InputError('这台电脑上没有找到 Clash Verge 的配置。请改用“选择配置文件”。');
+      if (given !== undefined && (typeof given !== 'string' || !given.trim())) throw new config.InputError('这个文件是空的。');
+      const source = url ? { url } : file ? { path: file } : given ? { name: String(name || '配置文件').slice(0, 80) } : null;
+      if (!source && !saved) throw new config.InputError('请粘贴订阅链接。');
+      if (url) { try { source.url = subscription.parseLink(url); } catch (e) { throw new config.InputError(e.message); } }
+      let found;
       const result = await runJob('读取订阅', async step => {
         if (!system.hasProxyBinary(root)) await step('下载代理程序', () => system.fetchProxyProgram(root));
-        const content = url ? await step('下载订阅', () => subscription.download(url, system.downloadWithSystemProxy)) : fs.readFileSync(path.join(dir, saved.file));
-        nodes = await step('读取节点', () => subscription.listNodes(system.proxyProgram(root), content));
-        if (url) pending = { url, content, nodes };
+        const content = url ? await step('下载订阅', () => subscription.download(source.url, system.downloadWithSystemProxy))
+          : file ? subscription.readFile(file) : given ? Buffer.from(given) : fs.readFileSync(path.join(dir, saved.file));
+        found = await step('读取节点和策略组', () => subscription.readContent(system.proxyProgram(root), content));
+        if (source) pending = { ...source, content, ...found };
       });
-      return { ...result, nodes, host: new URL(url || saved.url).hostname };
+      return { ...result, ...found, host: subscription.label(source || saved) };
     },
     'subscription-update': () => runJob('更新订阅', async step => {
       const { dir } = config.paths(root);
-      await step('下载并检查节点', async () => { if (!await subscription.refresh(dir, system.proxyProgram(root), system.downloadWithSystemProxy)) throw new Error('还没有保存订阅。'); });
+      await step('下载并检查节点', async () => { if (!await subscription.refresh(dir, system.proxyProgram(root), system.downloadWithSystemProxy)) throw new Error('这份配置是手动导入的，请重新导入。'); });
       if (await system.distro() === 'running') await start(step);
     }),
     open: async ({ name }) => {
@@ -232,11 +237,11 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
     return given.length === wanted.length && timingSafeEqual(given, wanted);
   };
 
-  async function body(req) {
+  async function body(req, limit) {
     const chunks = [];
     let size = 0;
     for await (const chunk of req) {
-      if ((size += chunk.length) > 262144) throw new config.InputError('请求过大。');
+      if ((size += chunk.length) > limit) throw new config.InputError('请求过大。');
       chunks.push(chunk);
     }
     try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); }
@@ -268,7 +273,7 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex') }) 
       if (req.method === 'GET' && name === 'status') return send(200, await status());
       if (req.method === 'GET' && name === 'environment') return send(200, await environment());
       if (req.method === 'GET' && name === 'config') return send(200, config.publicView(config.paths(root).dir));
-      if (req.method === 'POST' && Object.hasOwn(actions, name)) return send(200, await actions[name](await body(req)));
+      if (req.method === 'POST' && Object.hasOwn(actions, name)) return send(200, await actions[name](await body(req, name === 'subscription' ? 24 * 1024 * 1024 : 262144)));
       send(404, { error: '不存在。' });
     } catch (e) {
       const known = e instanceof config.InputError ? 400 : e.status;

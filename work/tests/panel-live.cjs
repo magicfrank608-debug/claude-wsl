@@ -55,17 +55,20 @@ async function main() {
   // The usual setup: a subscription node first, then the fixed exit.
   const host = server.replaceAll('.', '-') + '.sslip.io';  // Real subscriptions use host names.
   const node = (name, address) => `  - {name: "${name}", type: ss, server: ${address}, port: 19001, cipher: aes-128-gcm, password: node-password}`;
-  const nodes = ['proxies:', node('剩余流量：88 GB', '192.0.2.1'), node('🇭🇰 香港 01', server), node('🇯🇵 日本 (02)', host)].join('\n');
+  const nodes = ['proxies:', node('剩余流量：88 GB', '192.0.2.1'), node('🇭🇰 香港 01', server), node('🇯🇵 日本 (02)', host), '  - {name: 断线, type: ss, server: 192.0.2.1, port: 9, cipher: aes-128-gcm, password: x}',
+    'proxy-groups:', '  - {name: 自动 Auto, type: fallback, timeout: 2000, proxies: [DIRECT, 断线, "🇯🇵 日本 (02)"]}'].join('\n');
   let requests = 0;
   const feed = require('node:http').createServer((q, r) => { requests++; r.end(nodes); }).listen(0, '127.0.0.1');
   await wait(200);
   const loaded = (await call('subscription', { url: `http://127.0.0.1:${feed.address().port}/sub?token=SECRET` })).body;
-  assert.deepEqual(loaded.nodes?.map(n => n.name), ['🇭🇰 香港 01', '🇯🇵 日本 (02)'], JSON.stringify(loaded));
+  assert.deepEqual(loaded.nodes?.map(n => n.name), ['🇭🇰 香港 01', '🇯🇵 日本 (02)', '断线'], JSON.stringify(loaded));
+  assert.deepEqual(loaded.groups, [{ name: '自动 Auto', type: 'fallback', count: 2 }]);
   const through = { ...config, nodes: [], exit: { ...config.exit, password: '' } };
   await step('subscription, fastest node, fixed exit', 'apply', { ...through, subscription: { node: '' } });
   await step('subscription, chosen node with a host name, fixed exit', 'apply', { ...through, subscription: { node: '🇯🇵 日本 (02)' } });
   assert.doesNotMatch(JSON.stringify((await call('config')).body), /SECRET/);
   await step('a node of the subscription is the fixed exit', 'apply', { ...through, subscription: { node: '' }, exit: { type: 'subscription', node: '🇭🇰 香港 01' } });
+  await step('a policy group is the fixed exit and skips a dead line', 'apply', { ...through, subscription: { node: '' }, exit: { type: 'subscription', node: '自动 Auto' } });
   const info = path.join(__dirname, '../../runtime/proxy/subscription.json');
   const old = new Date(Date.now() - 48 * 3600 * 1000), before = requests;
   fs.utimesSync(info, old, old);

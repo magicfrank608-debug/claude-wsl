@@ -22,7 +22,7 @@ async function fixture(t, overrides = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-'));
   const dir = path.join(root, 'runtime/proxy');
   fs.mkdirSync(dir, { recursive: true });
-  for (const name of ['prepare-proxy.cjs', 'subscription.cjs']) fs.copyFileSync(path.join(project, 'runtime', name), path.join(root, 'runtime', name));
+  for (const name of ['prepare-proxy.cjs', 'subscription.cjs', 'clash-groups.cjs', 'vendor']) fs.cpSync(path.join(project, 'runtime', name), path.join(root, 'runtime', name), { recursive: true });
   fs.mkdirSync(path.join(root, 'work/rebuild/guest'), { recursive: true });
   fs.copyFileSync(path.join(project, 'work/rebuild/guest/components.json'), path.join(root, 'work/rebuild/guest/components.json'));
   const calls = [];
@@ -262,4 +262,38 @@ test('a saved subscription feeds the fixed exit and hides its token', async t =>
   assert.throws(() => save({ subscription: null, exit: { type: 'subscription', node: 'Static' } }), /需要先读取订阅/);
   save({ subscription: null, exit });
   assert.ok(!fs.readdirSync(f.dir).some(n => n.startsWith('subscription')), 'removing it deletes the cached nodes');
+});
+
+test('policy groups keep their order and chains and never leave directly', async t => {
+  const f = await fixture(t);
+  const config = require('../../panel/config.cjs');
+  const groups = require('../../runtime/clash-groups.cjs');
+  const content = Buffer.from(`
+proxies:
+  - {name: JP, type: ss}
+  - {name: HK, type: ss}
+  - {name: B, type: vless, dialer-proxy: Entry}
+  - {name: A, type: vless, dialer-proxy: JP}
+  - {name: 剩余流量, type: ss}
+  - {name: Out, type: direct}
+proxy-groups:
+  - {name: Auto, type: fallback, interval: 60, proxies: [DIRECT, B, Out, A, 剩余流量, missing]}
+  - {name: Entry, type: url-test, include-all: true, filter: '(?i)hk\`^JP$'}
+  - {name: Only direct, type: select, proxies: [DIRECT, Out]}
+  - {name: Nested, type: select, proxies: [Only direct, Auto]}
+  - {name: Loop, type: select, proxies: [Loop]}
+  - {name: Pinned exit, type: select, proxies: [A]}
+`);
+  const parsed = groups.parse(content);
+  assert.deepEqual([...parsed.groups].map(([n, g]) => [n, g.members]), [['Auto', ['B', 'A']], ['Entry', ['HK', 'JP']], ['Nested', ['Auto']]]);
+  const pending = { path: 'C:\\x\\clash-verge.yaml', content, nodes: [{ name: 'A' }], groups: [{ name: 'Nested' }] };
+  config.stage(path.join(f.dir, '../..'), { nodes: [], egressIp: '', subscription: { node: '' }, exit: { type: 'subscription', node: 'Nested' } }, true, pending);
+  const made = generate(f.dir)['proxy-groups'];
+  assert.deepEqual(made[0], { name: 'Pinned exit', type: 'select', proxies: ['Nested'] });
+  assert.deepEqual(made.map(g => g.name).sort(), ['A', 'Auto', 'B', 'Entry', 'HK', 'JP', 'Nested', 'Pinned exit']);
+  assert.equal(made.find(g => g.name === 'Auto').interval, 60);
+  assert.doesNotMatch(JSON.stringify(made), /DIRECT|"Out"/);
+  const view = (await f.request('/api/config')).json();
+  assert.deepEqual([view.subscription.host, view.subscription.refreshable, view.exit.node], ['Clash Verge 当前配置', true, 'Nested']);
+  for (const other of ['', 'dm1lc3M6Ly9hYmM=', 'a: [']) assert.equal(groups.parse(Buffer.from(other)).groups.size, 0);
 });

@@ -20,10 +20,13 @@
     "panel/index.html",
     "panel/server.cjs",
     "panel/system.cjs",
+    "runtime/clash-groups.cjs",
     "runtime/distro/shortcut.ico",
     "runtime/prepare-proxy.cjs",
     "runtime/proxy/mihomo.exe",
-    "runtime/subscription.cjs"
+    "runtime/subscription.cjs",
+    "runtime/vendor/js-yaml.LICENSE",
+    "runtime/vendor/js-yaml.min.js"
   ],
   "host": [
     "Initialize-ProxyInputs.ps1",

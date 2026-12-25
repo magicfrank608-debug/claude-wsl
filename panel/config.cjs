@@ -81,8 +81,7 @@ function publicView(dir) {
   try {
     const { nodes, exit, subscription: sub } = load(dir);
     return {
-      // Only the host: the rest of the link is an account token.
-      subscription: sub && { host: new URL(sub.url).hostname, node: sub.node ?? '', updatedAt: sub.updatedAt },
+      subscription: sub && { host: subscription.label(sub), refreshable: Boolean(sub.url || sub.path), node: sub.node ?? '', updatedAt: sub.updatedAt },
       nodes: nodes.map(n => ({
         origin: n.name, name: n.name, type: n.type, server: n.server, port: n.port,
         username: n.username ?? '', hasPassword: Boolean(n.password),
@@ -96,14 +95,14 @@ function publicView(dir) {
   }
 }
 
-// pending is a subscription that the user has just loaded: { url, content, nodes }.
+// pending is a subscription that the user has just loaded: { url | path | name, content, nodes, groups }.
 function buildSubscription(input, previous, pending) {
-  const source = pending ? { url: pending.url, file: subscription.fileName(pending.content), updatedAt: Date.now() } : previous.subscription;
-  if (!source) throw new InputError('请先粘贴订阅链接并点“读取订阅”。');
+  const source = pending ? { url: pending.url, path: pending.path, name: pending.name, file: subscription.fileName(pending.content), updatedAt: Date.now() } : previous.subscription;
+  if (!source) throw new InputError('请先读取订阅，或导入 Clash 配置。');
   const node = text(input.node);
-  const known = name => !pending || pending.nodes.some(n => n.name === name);
-  if (node && !known(node)) throw new InputError('选择的中转节点不在订阅里，请重新选择。');
-  return { info: { url: source.url, file: source.file, updatedAt: source.updatedAt, ...(node ? { node } : {}) }, known };
+  const known = name => !pending || [...pending.nodes, ...pending.groups ?? []].some(n => n.name === name);
+  if (node && !known(node)) throw new InputError('选择的节点或策略组不在订阅里，请重新选择。');
+  return { info: { url: source.url, path: source.path, name: source.name, file: source.file, updatedAt: source.updatedAt, ...(node ? { node } : {}) }, known };
 }
 
 function build(input, previous, pending) {
@@ -115,7 +114,7 @@ function build(input, previous, pending) {
   if (input.exit.type === 'subscription') {
     const name = text(input.exit.node);
     if (!sub) throw new InputError('用订阅节点做固定 IP，需要先读取订阅。');
-    if (!name || !sub.known(name)) throw new InputError('请选择哪个节点是固定 IP。');
+    if (!name || !sub.known(name)) throw new InputError('请选择哪个节点或策略组是固定 IP。');
     return { subscription: { ...sub.info, exitNode: name }, nodes: [], exit: { type: 'subscription', node: name }, egressIp };
   }
   const names = new Set();

@@ -8,6 +8,13 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: node --test work/tests/test-panel.cjs
+      - name: Routes through policy groups and chained nodes with the real mihomo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo MetaCubeX/mihomo --pattern 'mihomo-linux-amd64-compatible-v*.gz' --dir "$RUNNER_TEMP"
+          gunzip -c "$RUNNER_TEMP"/mihomo-linux-*.gz > "$RUNNER_TEMP/mihomo" && chmod +x "$RUNNER_TEMP/mihomo"
+          node work/tests/test-mihomo.cjs "$RUNNER_TEMP/mihomo"
       - run: python3 -B work/rebuild/guest/deploy.py check-sources
       - run: docker run --rm --privileged -v "$PWD:/src:ro" ubuntu:24.04 bash /src/work/tests/guest-e2e.sh
   windows:

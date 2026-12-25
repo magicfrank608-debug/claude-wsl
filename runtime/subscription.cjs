@@ -1,4 +1,5 @@
-// Clash-style subscription links: download, read the node list and keep a local copy.
+// Clash-style subscriptions, from a link or a configuration file: read the nodes and policy
+// groups and keep a local copy.
 // mihomo itself reads the content, so every format that Clash Verge accepts works here.
 const fs = require('node:fs');
 const http = require('node:http');
@@ -7,10 +8,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { createHash, randomBytes } = require('node:crypto');
 const { spawn } = require('node:child_process');
+const groups = require('./clash-groups.cjs');
 
 const INFO = 'subscription.json';
-// Providers list notices such as the remaining traffic as if they were nodes.
-const NOTICE = '剩余|流量|到期|过期|套餐|重置|官网|网址|续费|公告|客服|Expire|Traffic|Remaining';
 const LIMIT = 20 * 1024 * 1024;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -56,7 +56,7 @@ const query = (port, secret) => new Promise((resolve, reject) => {
 });
 
 // A short-lived mihomo without any proxy port reads the file and reports the nodes.
-async function listNodes(exe, content) {
+async function readContent(exe, content) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-wsl-sub-'));
   const port = await freePort(), secret = randomBytes(16).toString('hex');
   let child;
@@ -74,18 +74,27 @@ async function listNodes(exe, content) {
       await wait(150);
       const answer = await query(port, secret).catch(() => null);
       if (answer?.proxies) {
-        const notice = new RegExp(NOTICE, 'i');
-        const nodes = answer.proxies.filter(p => p.name !== 'COMPATIBLE' && !notice.test(p.name)).map(p => ({ name: p.name, type: p.type }));
-        if (nodes.length) return nodes;
+        const notice = new RegExp(groups.NOTICE, 'i');
+        const nodes = answer.proxies.filter(p => !groups.LOCAL_TYPES.includes(p.type.toLowerCase()) && !notice.test(p.name)).map(p => ({ name: p.name, type: p.type }));
+        if (nodes.length) return { nodes, groups: [...groups.parse(content).groups].map(([name, g]) => ({ name, type: g.type, count: g.members.length })) };
         break;
       }
     }
-    throw new Error('订阅里没有找到可用节点。请确认复制的是 Clash 订阅链接，并且套餐没有过期。');
+    throw new Error('订阅里没有找到可用节点。请确认是 Clash 订阅链接或 Clash 配置文件，并且套餐没有过期。');
   } finally {
     if (child && child.exitCode === null) { child.kill(); await Promise.race([new Promise(r => child.once('exit', r)), wait(3000)]); }
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }
+
+function readFile(file) {
+  try {
+    if (fs.statSync(file).size > LIMIT) throw new Error();
+    return fs.readFileSync(file);
+  } catch { throw new Error('无法读取 Clash Verge 的配置。请确认 Clash Verge 已安装并启用了配置。'); }
+}
+// What the page may show. The rest of a link is an account token.
+const label = info => (info.url ? new URL(info.url).hostname : info.path ? 'Clash Verge 当前配置' : info.name);
 
 const fileName = content => `subscription-${createHash('sha256').update(content).digest('hex').slice(0, 16)}.yaml`;
 function readInfo(dir) {
@@ -99,22 +108,23 @@ function removeOldFiles(dir, keep) {
 // digest, so the generated configuration changes and the launcher restarts the proxy.
 async function refresh(dir, exe, fallback) {
   const info = readInfo(dir);
-  if (!info) return null;
-  const content = await download(info.url, fallback);
-  const nodes = await listNodes(exe, content);
+  // A file that the user picked by hand has no source to read again.
+  if (!info?.url && !info?.path) return null;
+  const content = info.url ? await download(info.url, fallback) : readFile(info.path);
+  const found = await readContent(exe, content);
   const wanted = [info.node, info.exitNode].filter(Boolean);
-  const missing = wanted.find(name => !nodes.some(n => n.name === name));
-  if (missing) throw new Error(`新的订阅里没有节点“${missing}”，已保留原来的节点。请重新选择。`);
+  const missing = wanted.find(name => ![...found.nodes, ...found.groups].some(n => n.name === name));
+  if (missing) throw new Error(`新的订阅里没有“${missing}”，已保留原来的节点。请重新选择。`);
   const file = fileName(content);
   fs.writeFileSync(path.join(dir, file), content, { mode: 0o600 });
   const temp = path.join(dir, INFO + '.new');
   fs.writeFileSync(temp, JSON.stringify({ ...info, file, updatedAt: Date.now() }, null, 2), { mode: 0o600 });
   fs.renameSync(temp, path.join(dir, INFO));
   removeOldFiles(dir, file);
-  return nodes;
+  return found;
 }
 
-module.exports = { INFO, NOTICE, parseLink, download, listNodes, fileName, readInfo, refresh, removeOldFiles };
+module.exports = { INFO, parseLink, download, readFile, readContent, label, fileName, readInfo, refresh, removeOldFiles };
 
 // The launcher calls this once a day. A failed update keeps the previous nodes.
 if (require.main === module) {

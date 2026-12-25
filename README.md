@@ -12,11 +12,11 @@ Claude Code / 浏览器 → 只有回环的网络空间 → 出口守卫 → 订
 
 ## 安装
 
-全程不用命令行。你需要一台 x64 的 Windows 10 或 11 电脑、一个代理订阅链接（和 Clash Verge 用的一样），以及一个固定 IP。固定 IP 可以是单独买的 SOCKS5 或 HTTP 代理，也可以是订阅里的某个节点。
+全程不用命令行。你需要一台 x64 的 Windows 10 或 11 电脑、一个代理订阅链接（和 Clash Verge 用的一样），以及一个固定 IP。固定 IP 可以是单独买的 SOCKS5 或 HTTP 代理，也可以是订阅里的某个节点或策略组。
 
 1. 下载 **[Claude-WSL 压缩包](https://github.com/magicfrank608-debug/claude-wsl/archive/refs/heads/main.zip)**，解压到一个长期保留的文件夹。
 2. 双击 **`Claude-WSL.cmd`**，浏览器会打开操作界面。如果 Windows 提示“已保护你的电脑”，点“更多信息”，再点“仍要运行”。
-3. 粘贴**订阅链接**，点“读取订阅”。
+3. 粘贴**订阅链接**，点“读取订阅”。策略组是在 Clash Verge 里自己加的，就改点“从 Clash Verge 导入”。
 4. 把固定 IP 供应商给的信息粘贴到“快速填写”，核对最终出口 IP。
 5. 勾选要安装的内容，点“**开始安装**”。中途会请求管理员权限，请点“是”。
 
@@ -57,7 +57,8 @@ Claude Code / 浏览器 → 只有回环的网络空间 → 出口守卫 → 订
 - 发行版名 `Claude-WSL`、Linux 账户 `claude`（UID 1000）和端口 17897 是固定的。
 - 单独购买的固定 IP 代理和手动填写的节点须用 IPv4 地址。订阅里的节点可以用域名。
 - 订阅节点的域名由 Windows 直接向公共 DNS 查询，其他域名都在固定出口之后解析。
-- 订阅每天更新一次。更新失败时继续使用原来的节点。
+- 订阅每天更新一次，从 Clash Verge 导入的配置也会每天重新读取。更新失败时继续使用原来的节点。用“选择配置文件”导入的不会自动更新。
+- 策略组保留原来的成员顺序和节点间的链式关系（`dialer-proxy`）。组里的“直连”会去掉，避免露出真实 IP。手动选择类（select）的组固定使用第一个成员。
 - 不支持 ARM 和 WSL 镜像网络模式。
 - 固定出口不能代替服务商的使用条款和地区限制。
 
@@ -77,6 +78,7 @@ Claude Code / 浏览器 → 只有回环的网络空间 → 出口守卫 → 订
 
 ```sh
 node --test work/tests/test-panel.cjs
+node work/tests/test-mihomo.cjs /path/to/mihomo
 docker run --rm --privileged -v "$PWD:/src:ro" ubuntu:24.04 bash /src/work/tests/guest-e2e.sh
 ```
 

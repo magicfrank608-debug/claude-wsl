@@ -85,10 +85,12 @@ dialog::backdrop{background:#0008}dialog p{margin:10px 0}
   <p class="dim">和 Clash Verge 里用的是同一种订阅链接，在机场网站上复制。</p>
   <div id="subEdit">
     <div class="row gap"><label>订阅链接<input id="subUrl" autocomplete="off" spellcheck="false" placeholder="https://"></label><button type="button" id="subLoad">读取订阅</button></div>
+    <p class="dim gap">在 Clash Verge 里自己加过策略组或脚本？订阅链接里没有这些内容，请直接导入配置：</p>
+    <div class="actions gap"><button type="button" id="verge">从 Clash Verge 导入</button><button type="button" id="pick">选择配置文件…</button><input type="file" id="file" accept=".yaml,.yml,.txt" hidden></div>
   </div>
   <div id="subInfo" hidden>
     <div class="head gap"><p id="subText"></p><div class="actions"><button type="button" class="small" id="subUpdate">更新节点</button><button type="button" class="small" id="subChange">更换链接</button><button type="button" class="small" id="subRemove">移除</button></div></div>
-    <label class="gap" id="subNodeRow">使用的节点<select id="subNode"></select></label>
+    <label class="gap" id="subNodeRow">使用的节点或策略组<select id="subNode"></select></label>
   </div>
   <details id="chain"><summary>没有订阅？手动填写节点</summary>
     <p class="dim">可以填多个，前一个不可用时自动换下一个。固定 IP 能直接连上时，这里可以不填。</p>
@@ -100,7 +102,7 @@ dialog::backdrop{background:#0008}dialog p{margin:10px 0}
   <h2>固定 IP（最终出口）</h2>
   <p class="dim" id="route"></p>
   <label class="check"><input type="radio" name="exitKind" value="proxy" checked><span>我单独买了固定 IP 代理<small>例如静态住宅 IP，供应商会给地址、端口、用户名和密码。</small></span></label>
-  <label class="check"><input type="radio" name="exitKind" value="subscription"><span>订阅里有一个节点就是固定 IP<small>不经过其他代理，直接用这个节点作为最终出口。</small></span></label>
+  <label class="check"><input type="radio" name="exitKind" value="subscription"><span>订阅里的节点或策略组就是固定 IP<small>例如自己的 VPS。选策略组时，组里所有线路都要从同一个 IP 出去，某条线路断了会自动换下一条。</small></span></label>
   <div class="grid" id="exitProxy">
     <label class="full">快速填写：粘贴供应商给的整串信息，会自动拆开<input id="paste" autocomplete="off" spellcheck="false" placeholder="例如 203.0.113.8:1080:用户名:密码"></label>
     <label class="wide">代理地址（IP）<input name="xServer" inputmode="decimal" autocomplete="off"></label>
@@ -109,7 +111,7 @@ dialog::backdrop{background:#0008}dialog p{margin:10px 0}
     <label class="wide">密码<input name="xPass" type="password" autocomplete="new-password"></label>
     <label class="wide">类型<select name="xType"><option value="socks5">SOCKS5</option><option value="http">HTTP</option></select></label>
   </div>
-  <label class="gap" id="exitNodeRow" hidden>固定 IP 节点<select id="exitNode"></select></label>
+  <label class="gap" id="exitNodeRow" hidden>固定 IP 节点或策略组<select id="exitNode"></select></label>
   <label class="gap">最终出口 IP（网站看到的地址）<input name="egress" inputmode="decimal" autocomplete="off"></label>
   <p class="dim">单独买的固定 IP，通常就是上面的代理地址。每 5 秒核对一次，实际出口与这里不一致会立即断网。</p>
   <div class="actions gap" id="proxyActions" hidden><button class="main" id="apply">保存并应用</button></div>
@@ -247,27 +249,31 @@ function buttons(s = last) {
   $('close').disabled = $('stop').disabled = locked || s.distro !== 'running';
   $('install').disabled = $('update').disabled = $('reinstall').disabled = locked || !env || !ready();
   $('apps').disabled = locked || !s.protected;
-  $('subLoad').disabled = $('subUpdate').disabled = locked;
+  $('subLoad').disabled = $('verge').disabled = $('pick').disabled = $('subUpdate').disabled = locked;
   $('launch').hidden = !there;
   for (const b of $('launch').children) b.disabled = locked;
 }
 
-// ---- subscription. sub: { host, saved, nodes }
-function fill(select, first, nodes, wanted) {
-  const names = nodes?.map(n => n.name) ?? [];
-  if (wanted && !names.includes(wanted)) names.unshift(wanted);
-  select.replaceChildren(new Option(first, ''), ...names.map(n => new Option(n, n)));
+// ---- subscription. sub: { host, saved, refreshable, nodes, groups }
+const GROUPS = { fallback: '按顺序自动切换', 'url-test': '自动选最快', 'load-balance': '负载均衡', select: '固定用第一个' };
+function fill(select, first, wanted) {
+  const nodes = sub.nodes?.map(n => new Option(n.name, n.name)) ?? [];
+  const groups = sub.groups?.map(g => new Option(`${g.name}（${GROUPS[g.type]}，${g.count} 个）`, g.name)) ?? [];
+  const section = (label, options) => { const g = document.createElement('optgroup'); g.label = label; g.append(...options); return options.length ? [g] : []; };
+  const lost = wanted && ![...nodes, ...groups].some(o => o.value === wanted) ? [new Option(wanted, wanted)] : [];
+  select.replaceChildren(new Option(first, ''), ...lost, ...section('策略组', groups), ...section('节点', nodes));
   select.value = wanted;
 }
+const count = s => (s.groups.length ? `${s.groups.length} 个策略组，` : '') + `${s.nodes.length} 个节点`;
 function showSubscription(editing = false) {
   $('subEdit').hidden = Boolean(sub) && !editing;
   $('subInfo').hidden = !sub || editing;
   $('chain').hidden = Boolean(sub);
-  $('subUpdate').hidden = !sub?.saved;
+  $('subUpdate').hidden = !sub?.saved || !sub.refreshable;
   if (sub) {
-    $('subText').textContent = sub.host + (sub.nodes ? `，${sub.nodes.length} 个节点` : '') + (sub.saved ? '' : '。还没有保存');
-    fill($('subNode'), '自动选择最快的节点（推荐）', sub.nodes, wantedNode);
-    fill($('exitNode'), '请选择', sub.nodes, wantedExit);
+    $('subText').textContent = sub.host + (sub.nodes ? `，${count(sub)}` : '') + (sub.saved ? '' : '。还没有保存');
+    fill($('subNode'), '自动选择最快的节点', wantedNode);
+    fill($('exitNode'), '请选择', wantedExit);
   }
   exitKind();
 }
@@ -275,24 +281,35 @@ const kind = () => F.exitKind.value;
 function exitKind() {
   const node = kind() === 'subscription';
   $('exitProxy').hidden = node; $('exitNodeRow').hidden = !node; $('subNodeRow').hidden = node;
-  $('route').textContent = 'Claude → ' + (node ? '订阅里的固定 IP 节点' : (sub ? '订阅节点 → ' : $('nodes').children.length ? '手动节点 → ' : '') + '固定 IP 代理') + ' → 网站';
+  $('route').textContent = 'Claude → ' + (node ? '订阅里的固定 IP 节点或策略组' : (sub ? '订阅节点 → ' : $('nodes').children.length ? '手动节点 → ' : '') + '固定 IP 代理') + ' → 网站';
 }
-async function readSubscription(url) {
-  say(url ? '正在读取订阅，第一次需要先下载代理程序，请稍等……' : '正在读取节点……');
-  const r = await act('subscription', { url });
+// source: { url }, { verge: true }, { content, name }, or nothing for the saved one.
+async function readSubscription(source) {
+  say(source ? '正在读取订阅，第一次需要先下载代理程序，请稍等……' : '正在读取节点……');
+  const r = await act('subscription', source || {});
   if (!r?.ok) { if (r) say(r.steps.at(-1).detail, 'bad'); return false; }
-  sub = { host: r.host, saved: !url && sub?.saved, nodes: r.nodes };
-  if (url) { $('subUrl').value = ''; wantedNode = r.nodes.some(n => n.name === wantedNode) ? wantedNode : ''; wantedExit = r.nodes.some(n => n.name === wantedExit) ? wantedExit : ''; }
+  const has = name => [...r.nodes, ...r.groups].some(n => n.name === name);
+  sub = { host: r.host, saved: !source && sub?.saved, refreshable: sub?.refreshable, nodes: r.nodes, groups: r.groups };
+  if (source) { $('subUrl').value = ''; if (!has(wantedNode)) wantedNode = ''; if (!has(wantedExit)) wantedExit = ''; }
   showSubscription();
-  say(`读取成功，共 ${r.nodes.length} 个节点。`, 'ok');
+  say(`读取成功，共 ${count(r)}。`, 'ok');
   return true;
 }
 // The names are only needed once somebody opens a list.
-const needNodes = () => { if (sub && !sub.nodes && !busy) readSubscription(''); };
+const needNodes = () => { if (sub && !sub.nodes && !busy) readSubscription(); };
 $('subNode').onpointerdown = $('exitNode').onpointerdown = $('subNode').onfocus = $('exitNode').onfocus = needNodes;
 $('subNode').onchange = () => { wantedNode = $('subNode').value; };
 $('exitNode').onchange = () => { wantedExit = $('exitNode').value; };
-$('subLoad').onclick = () => $('subUrl').value.trim() ? readSubscription($('subUrl').value) : say('请先粘贴订阅链接。', 'wait');
+$('subLoad').onclick = () => $('subUrl').value.trim() ? readSubscription({ url: $('subUrl').value }) : say('请先粘贴订阅链接。', 'wait');
+$('verge').onclick = () => readSubscription({ verge: true });
+$('pick').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const file = $('file').files[0];
+  $('file').value = '';
+  if (!file) return;
+  if (file.size > 20 * 1024 * 1024) return say('文件过大，请选择 Clash 配置文件（.yaml）。', 'bad');
+  readSubscription({ content: await file.text(), name: file.name });
+};
 $('subUrl').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('subLoad').click(); } };
 $('subChange').onclick = () => { showSubscription(true); $('subUrl').focus(); };
 $('subRemove').onclick = () => { sub = null; wantedNode = wantedExit = ''; F.exitKind.value = 'proxy'; showSubscription(); say('已移除，保存后生效。', 'wait'); };
@@ -435,7 +452,7 @@ async function loadConfig() {
   $('nodes').replaceChildren();
   c.nodes.forEach(addNode);
   $('chain').open = c.nodes.length > 0;
-  sub = c.subscription ? { host: c.subscription.host, saved: true, nodes: sub?.host === c.subscription.host ? sub.nodes : null } : null;
+  sub = c.subscription ? { host: c.subscription.host, saved: true, refreshable: c.subscription.refreshable, ...(sub?.host === c.subscription.host ? { nodes: sub.nodes, groups: sub.groups } : {}) } : null;
   wantedNode = c.subscription?.node ?? ''; wantedExit = c.exit?.type === 'subscription' ? c.exit.node : '';
   F.exitKind.value = wantedExit ? 'subscription' : 'proxy';
   showSubscription();
@@ -473,7 +490,7 @@ F.xServer.onchange = suggest;
 $('logBox').ontoggle = () => showJob(last?.job);
 function input() { try { return collect(); } catch (e) { say(e.message, 'bad'); } }
 // People paste the link and go straight to the main button.
-const loaded = async () => !$('subUrl').value.trim() || $('subEdit').hidden || readSubscription($('subUrl').value);
+const loaded = async () => !$('subUrl').value.trim() || $('subEdit').hidden || readSubscription({ url: $('subUrl').value });
 form.onsubmit = async e => {
   e.preventDefault();
   if ($('apply').disabled || $('proxyActions').hidden || !await loaded()) return;

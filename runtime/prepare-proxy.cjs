@@ -48,12 +48,15 @@ async function main() {
     throw new Error('Invalid upstream configuration; offline.');
   const names = proxies.map(p => p.name);
   if (new Set(names).size !== names.length) throw new Error('Duplicate upstream names.');
-  // An exact name. A backtick would separate two expressions.
-  const only = name => '^' + name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&').replace(/`/g, '.') + '$';
+  // Named groups, single nodes and chained nodes of the subscription, rebuilt for mihomo.
+  const clash = subscription && require('./clash-groups.cjs');
+  const parsed = subscription && clash.parse(fs.readFileSync(path.join(privateDir, subscription.file)));
+  const chosen = (name, wanted) => parsed.groups.has(wanted) || parsed.nodes.has(wanted)
+    ? { name, type: 'select', proxies: [wanted] }
+    : { name, type: 'select', use: ['subscription'], filter: clash.only(wanted) };
   const probe = { url: 'https://www.gstatic.com/generate_204', 'expected-status': '204', interval: 300, timeout: 5000 };
-  const node = subscription ? { name: fallback, use: ['subscription'], ...(subscription.node
-    ? { type: 'select', filter: only(subscription.node) }
-    : { type: 'url-test', 'exclude-filter': `(?i)${require('./subscription.cjs').NOTICE}`, tolerance: 150, lazy: false, ...probe }) }
+  const node = subscription ? (subscription.node ? chosen(fallback, subscription.node)
+    : { name: fallback, use: ['subscription'], type: 'url-test', 'exclude-filter': `(?i)${clash.NOTICE}`, 'exclude-type': clash.LOCAL_TYPES.join('|'), tolerance: 150, lazy: false, ...probe })
     : !proxies.length ? null : multi ? { name: fallback, type: 'fallback', proxies: names,
     url: 'https://www.google.com/generate_204', 'expected-status': '204',
     interval: 180, timeout: 8500, lazy: true } : proxies[0];
@@ -74,6 +77,9 @@ async function main() {
       exit['dialer-proxy'] !== undefined || exit.udp))
     throw new Error('Invalid exit configuration; refusing to use the approved exit.');
   if (checkOnly) return;
+  // Automatic selection can use every node, so every chain must be complete.
+  const helpers = !subscription ? [] : clash.rebuild(parsed, exitNode ? [exitNode] : subscription.node ? [subscription.node]
+    : [...new Set([...parsed.nodes.values()].filter(Boolean))]);
   if (!exitNode) proxies.push({...exit, name: targetName, ...(node ? { 'dialer-proxy': node.name } : {})});
   const config = {
     port: 17897,
@@ -103,8 +109,8 @@ async function main() {
     },
     proxies,
     ...(subscription ? { 'proxy-providers': { subscription: { type: 'file', path: './' + subscription.file, 'health-check': { enable: true, lazy: false, ...probe } } } } : {}),
-    ...(exitNode ? { 'proxy-groups': [{ name: targetName, type: 'select', use: ['subscription'], filter: only(exitNode) }] }
-      : multi && node ? { 'proxy-groups': [node] } : {}),
+    ...(exitNode ? { 'proxy-groups': [chosen(targetName, exitNode), ...helpers] }
+      : multi && node ? { 'proxy-groups': [node, ...helpers] } : {}),
     rules: [`MATCH,${targetName}`],
   };
   publish('config.yaml', JSON.stringify(config, null, 2));
