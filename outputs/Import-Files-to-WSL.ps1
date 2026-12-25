@@ -1,7 +1,8 @@
-param([string[]]$SourcePath)
+﻿param([string[]]$SourcePath)
 $ErrorActionPreference = 'Stop'
 $env:WSL_UTF8 = '1'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+. (Join-Path $PSScriptRoot 'Native-Process.ps1')
 
 # Transfer only the files selected by the user through WSL stdin. No drive
 # mounts, network shares, public requests, root privileges, or file execution.
@@ -62,28 +63,20 @@ try {
     $taskBatch = [DateTime]::Now.ToString('yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0,8)
     foreach ($taskSource in $SourcePath) {
         $taskItem = Get-Item -LiteralPath $taskSource
-        if ($taskItem.PSIsContainer) { throw '文件夹请使用 Import-Folder-to-WSL.cmd 导入。' }
+        if ($taskItem.PSIsContainer) { throw '文件夹请使用 Claude-WSL.cmd import-folder 导入。' }
         if ($taskItem.Attributes -band [IO.FileAttributes]::ReparsePoint) {
             throw '请选择普通文件，不要选择链接或云占位文件。'
         }
         $taskStream = [IO.File]::OpenRead($taskItem.FullName)
         $taskProcess = $null
         try {
-            $taskInfo = [Diagnostics.ProcessStartInfo]::new((Join-Path $env:SystemRoot 'System32/wsl.exe'))
-            $taskInfo.UseShellExecute = $false
-            $taskInfo.RedirectStandardInput = $true
-            $taskInfo.RedirectStandardOutput = $true
-            $taskInfo.RedirectStandardError = $true
-            $taskInfo.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
-            $taskInfo.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
-            foreach ($taskArg in @('-d','Claude-WSL','-u','claude','--exec','/usr/bin/python3','-I','-c',$taskPython,$taskBatch,$taskItem.Name,[string]$taskStream.Length)) {
-                $taskInfo.ArgumentList.Add($taskArg)
-            }
-            $taskProcess = [Diagnostics.Process]::Start($taskInfo)
+            $taskProcess = Start-NativeProcess (Join-Path $env:SystemRoot 'System32/wsl.exe') -RedirectInput -Arguments @(
+                '-d','Claude-WSL','-u','claude','--exec','/usr/bin/python3','-I','-c',$taskPython,$taskBatch,$taskItem.Name,[string]$taskStream.Length)
             $taskOutput = $taskProcess.StandardOutput.ReadToEndAsync()
             $taskError = $taskProcess.StandardError.ReadToEndAsync()
             try { $taskStream.CopyTo($taskProcess.StandardInput.BaseStream) }
-            finally { $taskProcess.StandardInput.Close() }
+            # Close the raw stream: the text writer may append a byte order mark in 5.1.
+            finally { $taskProcess.StandardInput.BaseStream.Dispose() }
             $taskProcess.WaitForExit()
             if ($taskProcess.ExitCode -ne 0) { throw ('WSL 导入失败：' + $taskError.Result) }
             Write-Host ('已导入：' + $taskOutput.Result.Trim())

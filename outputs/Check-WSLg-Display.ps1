@@ -1,4 +1,4 @@
-param([switch]$WarnIfDegraded)
+﻿param([switch]$WarnIfDegraded)
 $env:WSL_UTF8='1'
 $probe=@'
 import json,pathlib,re,time

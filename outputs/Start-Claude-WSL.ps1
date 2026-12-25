@@ -5,6 +5,7 @@ param(
     [string[]]$Command
 )
 $ErrorActionPreference = 'Stop'
+if ($null -eq $Command) { $Command = @() } # @($null) would add an empty argument.
 $taskUtf8 = New-Object System.Text.UTF8Encoding($false)
 $OutputEncoding = $taskUtf8
 [Console]::InputEncoding = $taskUtf8
