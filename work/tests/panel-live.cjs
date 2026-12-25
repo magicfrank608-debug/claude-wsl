@@ -23,7 +23,8 @@ async function main() {
   const config = { nodes: [], exit: { type: 'socks5', server, port: 11080, username: 'tester', password: 'test-password' }, egressIp };
   if (mode === 'install' || mode === 'resume') {
     const before = (await call('environment')).body;
-    assert.deepEqual([before.distro, before.unfinished, before.checks.filter(c => !c.ok && !c.later)], mode === 'resume' ? ['stopped', ['core'], []] : ['missing', null, []], JSON.stringify(before));
+    // WSL may still be stopping the unfinished distribution, or have started it again.
+    assert.deepEqual([before.distro === 'missing', before.unfinished, before.checks.filter(c => !c.ok && !c.later)], mode === 'resume' ? [false, ['core'], []] : [true, null, []], JSON.stringify(before));
     const accepted = await call('install', { mode: mode === 'resume' ? 'update' : 'install', components: ['core'], proxy: config });
     assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
     let job, percent = false;
