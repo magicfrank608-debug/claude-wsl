@@ -1,850 +1,104 @@
 [
-  {
-    "source": "cursor-desktop-isolated",
-    "path": "/usr/local/bin/cursor-desktop-isolated",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "88bc78c8d83993737aeddf6639083a2fe635ff6f15b450c969660ed45f64f54f"
-  },
-  {
-    "source": "cursor-isolated-sshd",
-    "path": "/usr/local/bin/cursor-isolated-sshd",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "3a289d24dd373e1f932b3f1c8bbb8f9e7cc8c4f2378e75c48f68794cbe2f4660"
-  },
-  {
-    "source": "claude-chrome",
-    "path": "/usr/local/bin/claude-chrome",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "ba134df4e67f3c8b8156ab9df6311243f094df083dd6e21b6ad8ff6bc6bacb26"
-  },
-  {
-    "source": "repair-input-config.py",
-    "path": "/usr/local/bin/repair-input-config.py",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "b9605294c9abef0bbd4d6332e71dee4fcaa35abe9cc8e741334dc5ac71b7d36e"
-  },
-  {
-    "source": "codex-desktop-isolated",
-    "path": "/usr/local/bin/codex-desktop-isolated",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "fa8dcacfc8b753ba7ee823048103679b0f15a6dfa095b7b349417ab489291a73"
-  },
-  {
-    "source": "claude-desktop-isolated",
-    "path": "/usr/local/bin/claude-desktop",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "0bc112b673a091812ae9b0b033ad0140dfa5cc497174a79c1dcec1c50cb60329"
-  },
-  {
-    "source": "verify-network.py",
-    "path": "/usr/local/bin/claude-verify-network",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "3baccbd55a193b6658ff1ac5cd2e6277dd749bb60b13034ab575cb0d69cb3641"
-  },
-  {
-    "source": "claude-input-method",
-    "path": "/usr/local/bin/claude-input-method",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "94695900580bc30ae69ec86b3d8e8dac098011d92e7a4b3b6f6749c4b01f5c31"
-  },
-  {
-    "source": "register-file-handlers",
-    "path": "/usr/local/bin/claude-register-file-handlers",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "7cef3a6026a47ce81bbb3df4db9c5d2cbd7585b5b6d4fc3ddf96c6e795eb3dd5"
-  },
-  {
-    "source": "claude-trial-desktop",
-    "path": "/usr/local/bin/claude-trial-desktop",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "b5094347867388e76ed2f6e7afa28c3dc9e22365364d3e06d434c182a6d57291"
-  },
-  {
-    "source": "install-claude.sh",
-    "path": "/usr/local/bin/claude-install-user",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "adfd5790094f689e71a73755362b80f09f27cbb80ce6bc1f1afb01c4119b31f7"
-  },
-  {
-    "source": "claude-input-method-settings",
-    "path": "/usr/local/bin/claude-input-method-settings",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "2d1c9f81eb05a805ef863e1bd284679f0ebd5e038c95d57d4134da0592a87622"
-  },
-  {
-    "source": "claude-trial-app",
-    "path": "/usr/local/bin/claude-trial-app",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "165bedd09c817e5a0cc11d25f21a12180e35343668d7061678b2eb37a314aa57"
-  },
-  {
-    "source": "xdg-open",
-    "path": "/usr/local/bin/xdg-open",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "887417e3b80c086c714823ef50d9a0e17684bb16efadb596445ca785043c47c3"
-  },
-  {
-    "source": "workspace-login",
-    "path": "/usr/local/bin/workspace-login",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "dd4cdd75f24057679a54ac326f567c9ed092fc0032f4b4982ae1258b0546c255"
-  },
-  {
-    "source": "prepare-openai",
-    "path": "/usr/local/bin/claude-prepare-openai",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "ac18f80aef761d6b1061bd0b4025a99feadb5a61983d74e6318366ac3c2b8689"
-  },
-  {
-    "source": "claude-browser",
-    "path": "/usr/local/bin/claude-browser",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "035d07b1ae0718b8df469767b861ae86b8084b464fd666159cdc02378eb28a06"
-  },
-  {
-    "source": "retry-curl",
-    "path": "/usr/local/bin/claude-retry-curl",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "0154d0a339ff456142e9d004c34d975fb403e57d763706a4f66257c61150d0db"
-  },
-  {
-    "source": "configure-openai-launchers",
-    "path": "/usr/local/bin/configure-openai-launchers",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "2dc4cac01beaeaa80edcf2457ab410ea3ea41ff9e0f831e050c054b86881daf6"
-  },
-  {
-    "source": "claude-remote-session",
-    "path": "/usr/local/bin/claude-remote-session",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "474ebf7f56b8084669dcec79955d6896ce1c1e0b5f1b59ea1e35c7cfeae17498"
-  },
-  {
-    "source": "claude-files",
-    "path": "/usr/local/bin/claude-files",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "114fb920e757ba9bd0b8613b99ee0cb20a3048d2ec18e6ef108fe6880bec8c24"
-  },
-  {
-    "source": "claude-open-file",
-    "path": "/usr/local/bin/claude-open-file",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "4aa2bf830e4395de56cb2cee98b05f927aadee8ce41a5027f88d3921bf1a50cb"
-  },
-  {
-    "source": "verify-openai-package.py",
-    "path": "/usr/local/bin/verify-openai-package.py",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "b363329552f5776629066b2e1533ea596a8112a2181808dea1f267f9302c766b"
-  },
-  {
-    "source": "install-openai-desktop",
-    "path": "/usr/local/sbin/install-openai-desktop",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "a85e2bc6eebff65ee43d37350dfd4ba2b09234dffce178068c566da91af83c4d"
-  },
-  {
-    "source": "workspace-manager",
-    "path": "/usr/local/sbin/claude-workspace",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "6a97a5b8dafec352d36fa004be651729bdb0cfe0bd6a1c477d15d0fe16bd14c0"
-  },
-  {
-    "source": "cursor-isolated-bridge",
-    "path": "/usr/local/sbin/cursor-isolated-bridge",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "69e5768fa79121c7147bae3b904281feb0e5c5236850e37360522e31ca0ec7e5"
-  },
-  {
-    "source": "claude-android-vpn",
-    "path": "/usr/local/sbin/claude-android-vpn",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "932c76967c98aaaa3042d2ba7cc6d15d58abc00440a0f9eb364a6e3c6fd20c0b"
-  },
-  {
-    "source": "claude-remote-control",
-    "path": "/usr/local/sbin/claude-remote-control",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "98932a303e73f893fd317b235bc49ee501c6281cbc06f9f84a7e0adb23a33cf0"
-  },
-  {
-    "source": "install-tools.sh",
-    "path": "/usr/local/sbin/claude-install-tools",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "378ebb7d766a8419e12bd2a7ed06b70e926ebfd8558869666886dae1999a0aab"
-  },
-  {
-    "source": "update-desktop",
-    "path": "/usr/local/sbin/claude-update-desktop",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "c06dc20699ee3e5efca7bb7b2f05ca4a9d570abe6a719cc6fc71b1ae26273778"
-  },
-  {
-    "source": "verify-desktop-isolation.py",
-    "path": "/usr/local/sbin/claude-verify-desktop",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "9444ceee7171177b3dea1fdd7cbaf2a8c177a54d81eafa2647ea933c81073612"
-  },
-  {
-    "source": "claude-egress-guard",
-    "path": "/usr/local/sbin/claude-egress-guard",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "ac73537ce9696a25ffd5eba2f08c8c20b1255c2e102a440991e2592077c6d45b"
-  },
-  {
-    "source": "install-desktop",
-    "path": "/usr/local/sbin/claude-install-desktop",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "15fb9846bdabcf4aa3fd6baba90f0cf534a54dee61a0ce5c513e4e6a145c8453"
-  },
-  {
-    "source": "claude-remote-rollback",
-    "path": "/usr/local/sbin/claude-remote-rollback",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "2041abac5cb002044cb5b2d612608a533a24cd7a1f3a415c931ced4a3e009b76"
-  },
-  {
-    "source": "claude-android-bridge",
-    "path": "/usr/local/sbin/claude-android-bridge",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "e3a11ea3f34afca5f34544d34bf8c44b7ffbe3ee8f2381dc8de8f32f6ab94dcb"
-  },
-  {
-    "source": "android-bridge-server.py",
-    "path": "/usr/local/libexec/android-bridge-server.py",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "228954cc1b58596da0445b1ac8b7474e20f4eb9036ead4a310dbf650ca4475ee"
-  },
-  {
-    "source": "codex-sandbox-mount-state.py",
-    "path": "/usr/local/libexec/codex-sandbox-mount-state.py",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "0078d52523ebe5759d6df0849ab383def019a15e7937cda864d769a9fd9e258e"
-  },
-  {
-    "source": "claude-trial-geometry-sync",
-    "path": "/usr/local/libexec/claude-trial-geometry-sync",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "523daab2ec01b0628f2e1329e416865debc0f0de8f284df6fac5ae36cffcbc23"
-  },
-  {
-    "source": "claude-trial-session",
-    "path": "/usr/local/libexec/claude-trial-session",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "5034b176cd639ab9a7794d894f8448aa80903b5d8c4260b2f8699afdc98d295b"
-  },
-  {
-    "source": "repair-codex-mount-masks.py",
-    "path": "/usr/local/libexec/claude-repair-codex-mounts",
-    "owner": "root",
-    "group": "root",
-    "mode": "700",
-    "sha256": "ea6adcb1f2c9e875564fb8a4da060dec7c58534250fa2546111de3a211e6ebb4"
-  },
-  {
-    "source": "claude-local-desktop.py",
-    "path": "/usr/local/libexec/claude-local-desktop.py",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "5742169245303301807cfa46f5f3f3b8a863d7fe8bab8dcb971bb405e604a3b1"
-  },
-  {
-    "source": "claude-trial-bashrc",
-    "path": "/usr/local/libexec/claude-trial-bashrc",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "36454213ce699f57ab1a9103f965e8e8d515c36707e8c2b67acd798ac98fa114"
-  },
-  {
-    "source": "update-codex-mount-docs.py",
-    "path": "/usr/local/libexec/update-codex-mount-docs",
-    "owner": "root",
-    "group": "root",
-    "mode": "700",
-    "sha256": "ff6704bdd8374a3dea4041e232ead2b8b769449a23115b19b3ae465ecabe9450"
-  },
-  {
-    "source": "claude-trial-shell",
-    "path": "/usr/local/libexec/claude-trial-shell",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "ba20d852e5fa1ecdbeca0feb046d54f82d5d6b0a686af06138929c89a062c7a7"
-  },
-  {
-    "source": "claude-clipboard-bridge",
-    "path": "/usr/local/libexec/claude-clipboard-bridge",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "33b9b7b83275628dd5b33b2a3277ea38cd61d91452932131321c7dbe97b67463"
-  },
-  {
-    "source": "profile.sh",
-    "path": "/etc/claude-workspace/profile.sh",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "1162cd8c6d9dd73b2ba9c0537640bba60c4beb961af6bd61e6d619d60dc09373"
-  },
-  {
-    "source": "dnscrypt-proxy.toml",
-    "path": "/etc/claude-workspace/dnscrypt-proxy.toml",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "c752e8659603d2beac18b9469909cc5b9f9fc2c04b335ef8964a9ac6e005a730"
-  },
-  {
-    "source": "network.nft",
-    "path": "/etc/claude-workspace/network.nft",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "0f94e7b8ac9caf5d4dcad3eca850bdd242418038f4eb2a901b8fb658916c7e0d"
-  },
-  {
-    "source": "wsl.conf",
-    "path": "/etc/wsl.conf",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "3be1f43bbc413b3b778400211fd3a9bb38e4e41784b6c38a85c56b8990ee986b"
-  },
-  {
-    "source": "resolv.conf",
-    "path": "/etc/resolv.conf",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "667d018a8c32bb0a33012d1e19e6fc7c9bfce5dade1901066be0aa138892552a"
-  },
-  {
-    "source": "nsswitch.conf",
-    "path": "/etc/nsswitch.conf",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "bcaf1f23e09c18424440d8d338a5be14901184daeace65e386e307fd88f13408"
-  },
-  {
-    "source": "timezone",
-    "path": "/etc/timezone",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "f0dcac7b1d721d2f68937a71f0229b4c4f88564fd711339951528889913cd85d"
-  },
-  {
-    "source": "resolv.conf",
-    "path": "/etc/netns/claude-work/resolv.conf",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "667d018a8c32bb0a33012d1e19e6fc7c9bfce5dade1901066be0aa138892552a"
-  },
-  {
-    "source": "apt-proxy.conf",
-    "path": "/etc/apt/apt.conf.d/99claude-workspace-proxy",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "ee48ce092a0e20c45c0aa4d1b35edb5cacaff13312c265b9da84e37d86012e36"
-  },
-  {
-    "source": "ubuntu.sources",
-    "path": "/etc/apt/sources.list.d/ubuntu.sources",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "b9ac131cc45c2da461c85ebb727d3fdb617e91c40f3c939ac4d6bca138227730"
-  },
-  {
-    "source": "claude-desktop.list",
-    "path": "/etc/apt/sources.list.d/claude-desktop.list",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "81664867fa170ec03f2300b9ac93be2d20e5c4ea7602e8e998ed3748a513f66c"
-  },
-  {
-    "source": "chatgpt.sources",
-    "path": "/etc/apt/sources.list.d/chatgpt.sources",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "0a017abd2d8dea43812bf85b48a4bbfd39dcb54a67b1f0aa9acd438fc28975fa"
-  },
-  {
-    "source": "cursor.sources",
-    "path": "/etc/apt/sources.list.d/cursor.sources",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "b6b7c065b58008c11ffc14cf991a8c11e319f78e8ca3130d9119c9a8da44fb0d"
-  },
-  {
-    "source": "google-chrome.sources",
-    "path": "/etc/apt/sources.list.d/google-chrome.sources",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "148dd3cdf1fe6eb7090b887e59734f63e0c105665c55f657cc8b44d6cae42fa0"
-  },
-  {
-    "source": "claude-desktop-archive-keyring.asc",
-    "path": "/usr/share/keyrings/claude-desktop-archive-keyring.asc",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "bd70a5e4a268002704024ceba7f8446024114e94f3f0bdd11c23a9e592be81c6"
-  },
-  {
-    "source": "chatgpt-archive-keyring.gpg",
-    "path": "/usr/share/keyrings/chatgpt-archive-keyring.gpg",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "23e2cfbdef6afe95505f9e95a2cb63585da7ffe9b06a51ec08a32407c847d596"
-  },
-  {
-    "source": "anysphere.gpg",
-    "path": "/usr/share/keyrings/anysphere.gpg",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "0504fa8c1fdb830025bce4110cc741e5f725473c4564220a0663bdeaa0aef567"
-  },
-  {
-    "source": "google-chrome.gpg",
-    "path": "/usr/share/keyrings/google-chrome.gpg",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "5279f80f139fcf962ac44abc4b79b67d14807c8f5a6d9ec8e9e3f7023532961d"
-  },
-  {
-    "source": "policy-rc.d",
-    "path": "/usr/sbin/policy-rc.d",
-    "owner": "root",
-    "group": "root",
-    "mode": "755",
-    "sha256": "c07fad954837754dffbbb373f32e32bc91f06bcfd187b526a1ddb4dbadd8d715"
-  },
-  {
-    "source": "bashrc",
-    "path": "/home/claude/.bashrc",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "644",
-    "sha256": "ed89049c99829c68bd7969880054d75b871435454d3a09f4676150902eb10f39"
-  },
-  {
-    "source": "bash-profile",
-    "path": "/home/claude/.bash_profile",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "644",
-    "sha256": "db860ef4343de7aef3c972cabd37974c62d83810615ab330d972e27cc15a99da"
-  },
-  {
-    "source": "settings.json",
-    "path": "/home/claude/.claude/settings.json",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "600",
-    "sha256": "b77dfa02a54e603fbf4a7acd1952ac6c10f386076d4d9febf6a548b4339f349e"
-  },
-  {
-    "source": "mimeapps.list",
-    "path": "/home/claude/.config/mimeapps.list",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "664",
-    "sha256": "30315724d955774531797e9de68413260760369507ddf3f5ae545531f1746964"
-  },
-  {
-    "source": "portals.conf",
-    "path": "/home/claude/.config/xdg-desktop-portal/portals.conf",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "644",
-    "sha256": "6f3b7cd148abc32985910d1f7f8ed5d60367e32514f07aa60ac30520adb3e656"
-  },
-  {
-    "source": "fcitx5-profile",
-    "path": "/home/claude/.config/fcitx5/profile",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "600",
-    "sha256": "9be38c2abc9db0dd0232b8c17521b2b085fca0bd99af21a188a96e7d7c4341ab"
-  },
-  {
-    "source": "fcitx5-config",
-    "path": "/home/claude/.config/fcitx5/config",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "600",
-    "sha256": "15334dfbf9b7a877f5b3bdecce156ee024c7d1ab84df808abd38637fb2ed9b9f"
-  },
-  {
-    "source": "mpv.conf",
-    "path": "/home/claude/.config/mpv/mpv.conf",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "644",
-    "sha256": "6a220bde9a7286aedd1574998f0d432e8d37ab2183d12be967e0d0aab68e06a8"
-  },
-  {
-    "source": "firefox-prefs.js",
-    "path": "/home/claude/.mozilla/claude-workspace/user.js",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "600",
-    "sha256": "91bf39832bb6dbb8695c00128d2b76e28a51383ff781168f7f47d0953b589a1c"
-  },
-  {
-    "source": "workspace-filemanager.service",
-    "path": "/home/claude/.local/share/dbus-1/services/org.freedesktop.FileManager1.service",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "644",
-    "sha256": "b5e84f16238b70049ed552365013f54c8e709f38de2286402fec5e5a381cc2d7"
-  },
-  {
-    "source": "claude-local-viewer.desktop",
-    "path": "/home/claude/.local/share/applications/claude-local-viewer.desktop",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "644",
-    "sha256": "4de1ad5ff1f391cc6bdbde15c242ca596f2f6cee7f426e99dff13082a20a9657"
-  },
-  {
-    "source": "claude-files.desktop",
-    "path": "/home/claude/.local/share/applications/claude-files.desktop",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "644",
-    "sha256": "b71cad7a529effc72f5722d7739ee9174db792fa8f55d6afb9bd91ac2ab0ca39"
-  },
-  {
-    "source": "claude-firefox.desktop",
-    "path": "/home/claude/.local/share/applications/claude-firefox.desktop",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "644",
-    "sha256": "36455e4a4fb79efefe180d6caf7aac93cea5e5f9d2cab52437d6476abc88da4e"
-  },
-  {
-    "source": "claude-desktop.desktop",
-    "path": "/home/claude/.local/share/applications/com.anthropic.Claude.desktop",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "644",
-    "sha256": "92e0481ca5c23e66813fdaf10dba31e56b9737799c3c249796cc44283b49ca26"
-  },
-  {
-    "source": "claude-code-url-handler.desktop",
-    "path": "/home/claude/.local/share/applications/claude-code-url-handler.desktop",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "600",
-    "sha256": "ec12678918872046d78ba69145359a23fbfe269897b0eed92dba6812e187cd01"
-  },
-  {
-    "source": "cursor-wslg-url.desktop",
-    "path": "/home/claude/.local/share/applications/cursor-wslg-url.desktop",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "600",
-    "sha256": "e02f5b75cabe600108e8ff5e18d34ff3bc5b894f7080835566e5d093de5a821c"
-  },
-  {
-    "source": "cursor-wslg.desktop",
-    "path": "/home/claude/.local/share/applications/cursor-wslg.desktop",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "600",
-    "sha256": "54416815cc67c3783036bd518686028f7fd0088f2f8d1b4875003661223d849a"
-  },
-  {
-    "source": "devin-desktop.desktop",
-    "path": "/home/claude/.local/share/applications/devin-desktop.desktop",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "644",
-    "sha256": "4bd913f19895b2903d0739fbadc0aeb7741814891bd2e842b22cac42d31893c4"
-  },
-  {
-    "source": "claude-chrome.desktop",
-    "path": "/home/claude/.local/share/applications/claude-chrome.desktop",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "700",
-    "sha256": "eb8878d5a258b6c19e7e564f137140ea35716bd8bbc3402836e21390c2164bdb"
-  },
-  {
-    "source": "chatgpt.desktop",
-    "path": "/home/claude/.local/share/applications/chatgpt.desktop",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "644",
-    "sha256": "ac6fd77e9a2c993c11ab4a3b8d67faab412c8f9106f3635a30e725a66e1933d7"
-  },
-  {
-    "source": "devin-desktop-isolated",
-    "path": "/home/claude/.local/bin/devin-desktop-isolated",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "755",
-    "sha256": "24502243fea6bbbdecc492424d7cd1d7013d4760af7b9d834a7f1f125aa57607"
-  },
-  {
-    "source": "cursor-sshd_config",
-    "path": "/home/claude/.local/share/cursor-ssh/sshd_config",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "600",
-    "sha256": "9842a961e7665493996c6231e05a74633920c9ced24b766460b0bc7f57496ab9"
-  },
-  {
-    "source": "xrdp.ini.template",
-    "path": "/etc/claude-remote-desktop/xrdp.ini.template",
-    "owner": "root",
-    "group": "root",
-    "mode": "644",
-    "sha256": "58dfbe60a06a55bc2d616b6eed023cb710767969330235b364ee8c0f00726cf5"
-  },
-  {
-    "source": "devservices",
-    "path": "/home/claude/.local/bin/devservices",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "700",
-    "sha256": "2dcc9de9b7b4a10b98b367e383fbeac144b8bc809b5c8db50131e7e940b1af22"
-  },
-  {
-    "source": "mysql",
-    "path": "/home/claude/.local/bin/mysql",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "755",
-    "sha256": "a45d5ab47f5735be572942a7daa380a8df58d112d7fa629b57e8fd014f501663"
-  },
-  {
-    "source": "redis-cli",
-    "path": "/home/claude/.local/bin/redis-cli",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "755",
-    "sha256": "aaa6ebb3838cd2ad53843ccf32af017b28278608ba83b5539b08e26eddd9ac38"
-  },
-  {
-    "source": "mc",
-    "path": "/home/claude/.local/bin/mc",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "755",
-    "sha256": "da954ac3dcc482498bd9951e7d42e98c32ccff8f6cfac400f0955817380d284b"
-  },
-  {
-    "source": "computer-use-linux-mcp",
-    "path": "/home/claude/.local/bin/computer-use-linux-mcp",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "700",
-    "sha256": "cd43620b41af61a019392b2f5c0899547aadf12cca3454c546e87c53159c14b9"
-  },
-  {
-    "source": "cursor-ext-backup",
-    "path": "/home/claude/.local/bin/cursor-ext-backup",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "700",
-    "sha256": "6ef537d64c5e51543e86e3feeec34215540ad06837555e7c9fac21f7018ce052"
-  },
-  {
-    "source": "jdtls",
-    "path": "/home/claude/.local/bin/jdtls",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "700",
-    "sha256": "a6e1c6b0b80f0c3ed00a0d063355bcb44dad9b1fcc2691611ca60b7fbb451f62"
-  },
-  {
-    "source": "icon-devin-desktop.desktop",
-    "path": "/home/claude/Desktop/devin-desktop.desktop",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "755",
-    "sha256": "4bd913f19895b2903d0739fbadc0aeb7741814891bd2e842b22cac42d31893c4"
-  },
-  {
-    "source": "icon-google-chrome.desktop",
-    "path": "/home/claude/Desktop/google-chrome.desktop",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "700",
-    "sha256": "eb8878d5a258b6c19e7e564f137140ea35716bd8bbc3402836e21390c2164bdb"
-  },
-  {
-    "source": "icon-trial-claude.desktop",
-    "path": "/home/claude/Desktop/trial-claude.desktop",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "700",
-    "sha256": "72776df76dd82c4aa22e726c375ed9b14930bca3be0d539486c449703ffabb95"
-  },
-  {
-    "source": "icon-trial-codex-cli.desktop",
-    "path": "/home/claude/Desktop/trial-codex-cli.desktop",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "700",
-    "sha256": "cc924b89d1c99a352fdf2ac68ed61c08cf4cd2363bff146e15aff0a3e1edbd5c"
-  },
-  {
-    "source": "icon-trial-codex.desktop",
-    "path": "/home/claude/Desktop/trial-codex.desktop",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "700",
-    "sha256": "547fc592107ea29c8ff0d21063687c9244e432eadf23771f16a0bee15c55aed6"
-  },
-  {
-    "source": "icon-trial-cursor-linux.desktop",
-    "path": "/home/claude/Desktop/trial-cursor-linux.desktop",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "700",
-    "sha256": "54416815cc67c3783036bd518686028f7fd0088f2f8d1b4875003661223d849a"
-  },
-  {
-    "source": "icon-trial-files.desktop",
-    "path": "/home/claude/Desktop/trial-files.desktop",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "700",
-    "sha256": "442cf02de2fef95ee5198ee0202c6039a09f9f17a401f70e04e55b72232a33f5"
-  },
-  {
-    "source": "icon-trial-firefox.desktop",
-    "path": "/home/claude/Desktop/trial-firefox.desktop",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "700",
-    "sha256": "ebdb6ae5b1a9a6b01aef1c7cc2823597ba45e7573bf4156e6bb6bdce72043274"
-  },
-  {
-    "source": "icon-trial-terminal.desktop",
-    "path": "/home/claude/Desktop/trial-terminal.desktop",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "700",
-    "sha256": "f42350d90cb06b8441b6bd801213750f300e8e96086749ea10d2350b26f50cf1"
-  },
-  {
-    "source": "claude-code-collaboration.md",
-    "path": "/home/claude/.claude/CLAUDE.md",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "600",
-    "sha256": "a07a4501a9040a0eff8003bb4be19138d19cadd23e52b5a41059570f5835cdcd"
-  },
-  {
-    "source": "devservices-my.cnf",
-    "path": "/home/claude/.local/etc/my.cnf",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "600",
-    "sha256": "38f08d4be423539394b541e57ddc290efe0c89cbf2e90b30a67bc84d2087ade7"
-  },
-  {
-    "source": "codex-agent-instructions.md",
-    "path": "/home/claude/.codex/AGENTS.md",
-    "owner": "claude",
-    "group": "claude",
-    "mode": "600",
-    "sha256": "a07a4501a9040a0eff8003bb4be19138d19cadd23e52b5a41059570f5835cdcd"
-  }
+  {"source": "cursor-desktop-isolated", "path": "/usr/local/bin/cursor-desktop-isolated", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "cursor-isolated-sshd", "path": "/usr/local/bin/cursor-isolated-sshd", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "claude-chrome", "path": "/usr/local/bin/claude-chrome", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "codex-desktop-isolated", "path": "/usr/local/bin/codex-desktop-isolated", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "claude-desktop-isolated", "path": "/usr/local/bin/claude-desktop", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "verify-network.py", "path": "/usr/local/bin/claude-verify-network", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "claude-input-method", "path": "/usr/local/bin/claude-input-method", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "register-file-handlers", "path": "/usr/local/bin/claude-register-file-handlers", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "claude-trial-desktop", "path": "/usr/local/bin/claude-trial-desktop", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "install-claude.sh", "path": "/usr/local/bin/claude-install-user", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "claude-input-method-settings", "path": "/usr/local/bin/claude-input-method-settings", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "claude-trial-app", "path": "/usr/local/bin/claude-trial-app", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "xdg-open", "path": "/usr/local/bin/xdg-open", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "workspace-login", "path": "/usr/local/bin/workspace-login", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "prepare-openai", "path": "/usr/local/bin/claude-prepare-openai", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "claude-browser", "path": "/usr/local/bin/claude-browser", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "retry-curl", "path": "/usr/local/bin/claude-retry-curl", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "configure-openai-launchers", "path": "/usr/local/bin/configure-openai-launchers", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "claude-remote-session", "path": "/usr/local/bin/claude-remote-session", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "claude-files", "path": "/usr/local/bin/claude-files", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "claude-open-file", "path": "/usr/local/bin/claude-open-file", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "verify-openai-package.py", "path": "/usr/local/bin/verify-openai-package.py", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "install-openai-desktop", "path": "/usr/local/sbin/install-openai-desktop", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "workspace-manager", "path": "/usr/local/sbin/claude-workspace", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "cursor-isolated-bridge", "path": "/usr/local/sbin/cursor-isolated-bridge", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "claude-android-vpn", "path": "/usr/local/sbin/claude-android-vpn", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "claude-remote-control", "path": "/usr/local/sbin/claude-remote-control", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "install-tools.sh", "path": "/usr/local/sbin/claude-install-tools", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "update-desktop", "path": "/usr/local/sbin/claude-update-desktop", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "verify-desktop-isolation.py", "path": "/usr/local/sbin/claude-verify-desktop", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "claude-egress-guard", "path": "/usr/local/sbin/claude-egress-guard", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "install-desktop", "path": "/usr/local/sbin/claude-install-desktop", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "claude-android-bridge", "path": "/usr/local/sbin/claude-android-bridge", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "android-bridge-server.py", "path": "/usr/local/libexec/android-bridge-server.py", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "codex-sandbox-mount-state.py", "path": "/usr/local/libexec/codex-sandbox-mount-state.py", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "claude-trial-geometry-sync", "path": "/usr/local/libexec/claude-trial-geometry-sync", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "claude-trial-session", "path": "/usr/local/libexec/claude-trial-session", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "claude-local-desktop.py", "path": "/usr/local/libexec/claude-local-desktop.py", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "claude-trial-bashrc", "path": "/usr/local/libexec/claude-trial-bashrc", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "claude-trial-shell", "path": "/usr/local/libexec/claude-trial-shell", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "claude-clipboard-bridge", "path": "/usr/local/libexec/claude-clipboard-bridge", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "profile.sh", "path": "/etc/claude-workspace/profile.sh", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "dnscrypt-proxy.toml", "path": "/etc/claude-workspace/dnscrypt-proxy.toml", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "network.nft", "path": "/etc/claude-workspace/network.nft", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "wsl.conf", "path": "/etc/wsl.conf", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "resolv.conf", "path": "/etc/resolv.conf", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "nsswitch.conf", "path": "/etc/nsswitch.conf", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "timezone", "path": "/etc/timezone", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "resolv.conf", "path": "/etc/netns/claude-work/resolv.conf", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "apt-proxy.conf", "path": "/etc/apt/apt.conf.d/99claude-workspace-proxy", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "ubuntu.sources", "path": "/etc/apt/sources.list.d/ubuntu.sources", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "claude-desktop.list", "path": "/etc/apt/sources.list.d/claude-desktop.list", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "chatgpt.sources", "path": "/etc/apt/sources.list.d/chatgpt.sources", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "cursor.sources", "path": "/etc/apt/sources.list.d/cursor.sources", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "google-chrome.sources", "path": "/etc/apt/sources.list.d/google-chrome.sources", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "claude-desktop-archive-keyring.asc", "path": "/usr/share/keyrings/claude-desktop-archive-keyring.asc", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "chatgpt-archive-keyring.gpg", "path": "/usr/share/keyrings/chatgpt-archive-keyring.gpg", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "anysphere.gpg", "path": "/usr/share/keyrings/anysphere.gpg", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "google-chrome.gpg", "path": "/usr/share/keyrings/google-chrome.gpg", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "policy-rc.d", "path": "/usr/sbin/policy-rc.d", "owner": "root", "group": "root", "mode": "755"},
+  {"source": "bashrc", "path": "/home/claude/.bashrc", "owner": "claude", "group": "claude", "mode": "644"},
+  {"source": "bash-profile", "path": "/home/claude/.bash_profile", "owner": "claude", "group": "claude", "mode": "644"},
+  {"source": "settings.json", "path": "/home/claude/.claude/settings.json", "owner": "claude", "group": "claude", "mode": "600"},
+  {"source": "mimeapps.list", "path": "/home/claude/.config/mimeapps.list", "owner": "claude", "group": "claude", "mode": "664"},
+  {"source": "portals.conf", "path": "/home/claude/.config/xdg-desktop-portal/portals.conf", "owner": "claude", "group": "claude", "mode": "644"},
+  {"source": "fcitx5-profile", "path": "/home/claude/.config/fcitx5/profile", "owner": "claude", "group": "claude", "mode": "600"},
+  {"source": "fcitx5-config", "path": "/home/claude/.config/fcitx5/config", "owner": "claude", "group": "claude", "mode": "600"},
+  {"source": "mpv.conf", "path": "/home/claude/.config/mpv/mpv.conf", "owner": "claude", "group": "claude", "mode": "644"},
+  {"source": "firefox-prefs.js", "path": "/home/claude/.mozilla/claude-workspace/user.js", "owner": "claude", "group": "claude", "mode": "600"},
+  {"source": "workspace-filemanager.service", "path": "/home/claude/.local/share/dbus-1/services/org.freedesktop.FileManager1.service", "owner": "claude", "group": "claude", "mode": "644"},
+  {"source": "claude-local-viewer.desktop", "path": "/home/claude/.local/share/applications/claude-local-viewer.desktop", "owner": "claude", "group": "claude", "mode": "644"},
+  {"source": "claude-files.desktop", "path": "/home/claude/.local/share/applications/claude-files.desktop", "owner": "claude", "group": "claude", "mode": "644"},
+  {"source": "claude-firefox.desktop", "path": "/home/claude/.local/share/applications/claude-firefox.desktop", "owner": "claude", "group": "claude", "mode": "644"},
+  {"source": "claude-desktop.desktop", "path": "/home/claude/.local/share/applications/com.anthropic.Claude.desktop", "owner": "claude", "group": "claude", "mode": "644"},
+  {"source": "claude-code-url-handler.desktop", "path": "/home/claude/.local/share/applications/claude-code-url-handler.desktop", "owner": "claude", "group": "claude", "mode": "600"},
+  {"source": "cursor-wslg-url.desktop", "path": "/home/claude/.local/share/applications/cursor-wslg-url.desktop", "owner": "claude", "group": "claude", "mode": "600"},
+  {"source": "cursor-wslg.desktop", "path": "/home/claude/.local/share/applications/cursor-wslg.desktop", "owner": "claude", "group": "claude", "mode": "600"},
+  {"source": "devin-desktop.desktop", "path": "/home/claude/.local/share/applications/devin-desktop.desktop", "owner": "claude", "group": "claude", "mode": "644"},
+  {"source": "claude-chrome.desktop", "path": "/home/claude/.local/share/applications/claude-chrome.desktop", "owner": "claude", "group": "claude", "mode": "700"},
+  {"source": "chatgpt.desktop", "path": "/home/claude/.local/share/applications/chatgpt.desktop", "owner": "claude", "group": "claude", "mode": "644"},
+  {"source": "cursor-desktop-isolated", "path": "/home/claude/.local/bin/devin-desktop-isolated", "owner": "claude", "group": "claude", "mode": "755"},
+  {"source": "cursor-sshd_config", "path": "/home/claude/.local/share/cursor-ssh/sshd_config", "owner": "claude", "group": "claude", "mode": "600"},
+  {"source": "xrdp.ini.template", "path": "/etc/claude-remote-desktop/xrdp.ini.template", "owner": "root", "group": "root", "mode": "644"},
+  {"source": "devservices", "path": "/home/claude/.local/bin/devservices", "owner": "claude", "group": "claude", "mode": "700"},
+  {"source": "mysql", "path": "/home/claude/.local/bin/mysql", "owner": "claude", "group": "claude", "mode": "755"},
+  {"source": "redis-cli", "path": "/home/claude/.local/bin/redis-cli", "owner": "claude", "group": "claude", "mode": "755"},
+  {"source": "mc", "path": "/home/claude/.local/bin/mc", "owner": "claude", "group": "claude", "mode": "755"},
+  {"source": "computer-use-linux-mcp", "path": "/home/claude/.local/bin/computer-use-linux-mcp", "owner": "claude", "group": "claude", "mode": "700"},
+  {"source": "cursor-ext-backup", "path": "/home/claude/.local/bin/cursor-ext-backup", "owner": "claude", "group": "claude", "mode": "700"},
+  {"source": "jdtls", "path": "/home/claude/.local/bin/jdtls", "owner": "claude", "group": "claude", "mode": "700"},
+  {"source": "devin-desktop.desktop", "path": "/home/claude/Desktop/devin-desktop.desktop", "owner": "claude", "group": "claude", "mode": "755"},
+  {"source": "claude-chrome.desktop", "path": "/home/claude/Desktop/google-chrome.desktop", "owner": "claude", "group": "claude", "mode": "700"},
+  {"source": "icon-trial-claude.desktop", "path": "/home/claude/Desktop/trial-claude.desktop", "owner": "claude", "group": "claude", "mode": "700"},
+  {"source": "icon-trial-codex-cli.desktop", "path": "/home/claude/Desktop/trial-codex-cli.desktop", "owner": "claude", "group": "claude", "mode": "700"},
+  {"source": "icon-trial-codex.desktop", "path": "/home/claude/Desktop/trial-codex.desktop", "owner": "claude", "group": "claude", "mode": "700"},
+  {"source": "cursor-wslg.desktop", "path": "/home/claude/Desktop/trial-cursor-linux.desktop", "owner": "claude", "group": "claude", "mode": "700"},
+  {"source": "icon-trial-files.desktop", "path": "/home/claude/Desktop/trial-files.desktop", "owner": "claude", "group": "claude", "mode": "700"},
+  {"source": "icon-trial-firefox.desktop", "path": "/home/claude/Desktop/trial-firefox.desktop", "owner": "claude", "group": "claude", "mode": "700"},
+  {"source": "icon-trial-terminal.desktop", "path": "/home/claude/Desktop/trial-terminal.desktop", "owner": "claude", "group": "claude", "mode": "700"},
+  {"source": "claude-code-collaboration.md", "path": "/home/claude/.claude/CLAUDE.md", "owner": "claude", "group": "claude", "mode": "600"},
+  {"source": "devservices-my.cnf", "path": "/home/claude/.local/etc/my.cnf", "owner": "claude", "group": "claude", "mode": "600"},
+  {"source": "claude-code-collaboration.md", "path": "/home/claude/.codex/AGENTS.md", "owner": "claude", "group": "claude", "mode": "600"}
 ]

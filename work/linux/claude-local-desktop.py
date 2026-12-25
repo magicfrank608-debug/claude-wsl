@@ -188,6 +188,19 @@ def des_encrypt(data, key):
         return out.raw[:n.value + last.value]
     finally: api('EVP_CIPHER_CTX_free', None, [p])(ctx)
 
+def issue_credential(directory, keep=False):
+    """Write a random VNC password and its obfuscated form. The protocol caps it at 8 characters."""
+    credential = directory / 'credential'
+    password = credential.read_text() if keep and credential.is_file() else ''
+    if len(password) != 8:
+        password = ''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789') for _ in range(8))
+    encrypted = des_encrypt(password.encode(), bytes.fromhex('e84ad660c4721ae0'))
+    passwd = directory / 'vnc.passwd'
+    for path, data in ((credential, password.encode()), (passwd, encrypted)):
+        path.unlink(missing_ok=True)
+        with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'wb') as f: f.write(data)
+    return passwd
+
 def stop_child(child):
     if child.poll() is None:
         os.killpg(child.pid, signal.SIGTERM)
@@ -241,11 +254,7 @@ def session():
     try:
         authority = RUNTIME / 'Xauthority'; authority.touch(mode=0o600, exist_ok=True); authority.chmod(0o600)
         run(['/usr/bin/xauth', '-f', str(authority), 'add', display, '.', secrets.token_hex(16)])
-        password = ''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789') for _ in range(8))
-        credential = STATE / 'credential'; credential.write_text(password); credential.chmod(0o600)
-        passwd = STATE / 'vnc.passwd'
-        passwd.write_bytes(des_encrypt(password.encode(), bytes.fromhex('e84ad660c4721ae0'))); passwd.chmod(0o600)
-        password = None
+        issue_credential(STATE)
         geometry = os.environ.get('CLAUDE_LOCAL_GEOMETRY', '1920x1080')
         if geometry not in ('1920x1080', '2560x1440'): fail('Unsupported geometry')
         env = os.environ.copy()

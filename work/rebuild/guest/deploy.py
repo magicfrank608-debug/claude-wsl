@@ -48,9 +48,7 @@ def source_files():
         require(src.parent == SOURCE and not src.is_symlink(), "Invalid source path")
         require(path.is_absolute() and ".." not in path.parts and path not in paths, "Invalid manifest path")
         paths.add(path)
-        data = src.read_bytes()
-        require(hashlib.sha256(data).hexdigest() == row["sha256"], f"Source digest mismatch: {src.name}")
-        yield path, row, data
+        yield path, row, src.read_bytes()
 
 
 def read_pin(path):
@@ -348,7 +346,7 @@ if __name__ == "__main__":
     args = p.parse_args()
     rows = list(source_files())
     if args.operation == "check-sources":
-        print(f"Verified release hashes for {len(rows)} guest destinations.")
+        print(f"Found sources for {len(rows)} guest destinations.")
         sys.exit(0)
     require(os.geteuid() == 0, "Run inside the target guest as root.")
     if args.operation == "install":

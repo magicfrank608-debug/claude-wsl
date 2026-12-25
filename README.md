@@ -17,8 +17,29 @@
 
 1. 在 Windows PowerShell 中克隆仓库。
 2. 根据本机 WSL 发行版和网络环境检查脚本中的路径与参数。
-3. 运行 `Claude-WSL.cmd shell`，或使用 `outputs/Start-WSL-Maintenance.ps1 -Mode Check` 做只读检查。
+3. 运行 `Claude-WSL.cmd shell`，或使用 `outputs/Start-WSL-Maintenance.ps1 -Mode Check` 检查环境。检查会启动发行版和专用代理，并重新生成代理配置。
 4. 修改启动器后运行 `powershell.exe -NoProfile -File .\work\tests\Test-ProxyRestart.ps1`。
+
+### 从仓库在线安装
+
+离线重建需要作者工作区里的安装介质，只有仓库时请用在线安装。需要 x64 Windows、NAT 网络模式的 WSL 2，以及 Ubuntu 24.04 的 `.wsl` 镜像。先新建一个文本文件，只写一行预期的公网出口 IPv4，例如 `expected-ip.txt`（不要提交到仓库），然后在仓库根目录运行：
+
+```powershell
+wsl --import Claude-WSL "$env:LOCALAPPDATA\Claude-WSL-Distro" .\ubuntu-24.04.wsl --version 2
+wsl -d Claude-WSL -u root --cd . --exec bash work/linux/bootstrap.sh expected-ip.txt
+wsl --terminate Claude-WSL
+```
+
+安装软件包需要代理时，把代理地址作为 `bootstrap.sh` 的第二个参数。
+
+然后把 Windows 版 mihomo 放到 `runtime/proxy/mihomo.exe`，按 `work/rebuild/host/README.md` 导入代理参数。固定出口可用后再装应用：
+
+1. `Claude-WSL.cmd maintenance`，运行 `/usr/local/sbin/claude-install-tools`。需要 Claude Desktop 时，再依次运行 `/usr/local/sbin/claude-install-desktop prepare` 和 `/usr/local/sbin/claude-install-desktop install`。
+2. `Claude-WSL.cmd shell`，运行 `claude-install-user` 安装 Claude Code。
+
+### 适用范围
+
+发行版名 `Claude-WSL`、Linux 账户 `claude`（UID 1000）和代理端口 17897 写在多处脚本中，目前不能配置。固定出口须为带用户名和密码的 SOCKS5 代理，代理服务器须用 IPv4 地址。不支持 ARM 和 WSL 镜像网络模式。
 
 首次使用前请阅读 `outputs/使用说明.md` 与 `work/rebuild/README.md`。脚本可能需要管理员权限、WSL 2、Windows Terminal、Node.js 或已安装的桌面应用。
 

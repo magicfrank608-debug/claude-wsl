@@ -1,7 +1,0 @@
-{
-  "name": "claude-wsl-local-tools",
-  "private": true,
-  "dependencies": {
-    "yaml": "^2.8.1"
-  }
-}

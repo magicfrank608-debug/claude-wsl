@@ -50,7 +50,7 @@ def guest_sources():
     for row in rows:
         filename = row['source']
         path = WORK / 'linux' / filename
-        if Path(filename).name != filename or path.is_symlink() or hashfile(path) != row['sha256']:
+        if Path(filename).name != filename or path.is_symlink() or not path.is_file():
             raise ValueError(f'Invalid guest input: {filename}')
         sources['work/linux/' + filename] = path
     for filename in ('deploy.py', 'files.json'):

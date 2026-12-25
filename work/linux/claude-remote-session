@@ -4,6 +4,7 @@ if sys.argv[1:] == ['--local']:
     os.execv('/usr/bin/python3', ['/usr/bin/python3', '/usr/local/libexec/claude-local-desktop.py', 'session'])
 """One persistent XFCE screen, inside the existing claude-work sandbox."""
 import fcntl
+from importlib.machinery import SourceFileLoader
 import json
 import os
 from pathlib import Path
@@ -46,6 +47,9 @@ authority = runtime / 'Xauthority'
 authority.touch(mode=0o600, exist_ok=True)
 subprocess.run(['xauth', '-f', str(authority), 'add', display, '.', secrets.token_hex(16)], check=True, stdout=subprocess.DEVNULL)
 sock = state / 'desktop.sock'
+local = SourceFileLoader('local_desktop', '/usr/local/libexec/claude-local-desktop.py').load_module()
+# Kept across restarts so that a remote client can save it.
+passwd = local.issue_credential(state, keep=True)
 if sock.exists():
     old=state/'session.json'
     if old.exists():
@@ -71,7 +75,7 @@ try:
     log = (state / 'desktop.log').open('a')
     server = subprocess.Popen(['/usr/bin/Xtigervnc', display, '-geometry', '1920x1080', '-depth', '24',
         '-rfbport', '-1', '-rfbunixpath', str(sock), '-rfbunixmode', '0600',
-        '-SecurityTypes', 'None', '-nolisten', 'tcp', '-auth', str(authority),
+        '-SecurityTypes', 'VncAuth', '-PasswordFile', str(passwd), '-nolisten', 'tcp', '-auth', str(authority),
         '-desktop', 'Claude-WSL Remote Desktop', '-MaxDisconnectionTime', '0',
         '-MaxIdleTime', '0', '-MaxConnectionTime', '0', '-AcceptCutText=0', '-SendCutText=0', '-SetPrimary=0'],
         env=env, stdout=log, stderr=log, start_new_session=True)

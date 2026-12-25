@@ -1,4 +1,4 @@
-$desktopMutex = [Threading.Mutex]::new($false, 'Local\ClaudeWSL-TrialDesktop-Launcher')
+﻿$desktopMutex = [Threading.Mutex]::new($false, 'Local\ClaudeWSL-TrialDesktop-Launcher')
 $desktopMutexOwned = $false
 try {
     try { $desktopMutexOwned = $desktopMutex.WaitOne(0) }

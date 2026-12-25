@@ -1,7 +1,8 @@
-param([string]$FolderPath)
+﻿param([string]$FolderPath)
 $ErrorActionPreference = 'Stop'
 $env:WSL_UTF8 = '1'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+. (Join-Path $PSScriptRoot 'Native-Process.ps1')
 
 # A local tar stream carries only the selected directory. No shared drive,
 # root privileges, public network, or execution of imported content is used.
@@ -95,7 +96,6 @@ try {
         $taskDialog = [Windows.Forms.FolderBrowserDialog]::new()
         try {
             $taskDialog.Description = '选择要复制到 Claude-WSL 的文件夹（包含子目录）'
-            $taskDialog.UseDescriptionForTitle = $true
             $taskDialog.ShowNewFolderButton = $false
             if ($taskDialog.ShowDialog() -ne [Windows.Forms.DialogResult]::OK) { exit 0 }
             $FolderPath = $taskDialog.SelectedPath
@@ -110,26 +110,15 @@ try {
     $taskWsl = Join-Path $env:SystemRoot 'System32/wsl.exe'
     $taskBatch = [DateTime]::Now.ToString('yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0,8)
     if ($taskFolder.Name -eq ('.' + $taskBatch + '.partial')) { throw 'Reserved temporary name.' }
-    $taskReceiveInfo = [Diagnostics.ProcessStartInfo]::new($taskWsl)
-    $taskReceiveInfo.UseShellExecute = $false
-    $taskReceiveInfo.RedirectStandardInput = $true
-    $taskReceiveInfo.RedirectStandardError = $true
-    $taskReceiveInfo.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
-    foreach ($taskArg in @('-d','Claude-WSL','-u','claude','--exec','/usr/bin/python3','-I','-c',$taskPython,$taskBatch,$taskFolder.Name)) {
-        $taskReceiveInfo.ArgumentList.Add($taskArg)
-    }
-    $taskReceiver = [Diagnostics.Process]::Start($taskReceiveInfo)
+    $taskReceiver = Start-NativeProcess $taskWsl -RedirectInput -Arguments @(
+        '-d','Claude-WSL','-u','claude','--exec','/usr/bin/python3','-I','-c',$taskPython,$taskBatch,$taskFolder.Name)
     $taskReceiveError = $taskReceiver.StandardError.ReadToEndAsync()
-    $taskTarInfo = [Diagnostics.ProcessStartInfo]::new($taskTarExe)
-    $taskTarInfo.UseShellExecute = $false
-    $taskTarInfo.RedirectStandardOutput = $true
-    $taskTarInfo.RedirectStandardError = $true
-    foreach ($taskArg in @('-cf','-','-C',$taskFolder.FullName,'.')) { $taskTarInfo.ArgumentList.Add($taskArg) }
     Write-Host '正在复制文件夹和子目录，请等待完成……'
-    $taskTar = [Diagnostics.Process]::Start($taskTarInfo)
+    $taskTar = Start-NativeProcess $taskTarExe @('-cf','-','-C',$taskFolder.FullName,'.')
     $taskTarError = $taskTar.StandardError.ReadToEndAsync()
     try { $taskTar.StandardOutput.BaseStream.CopyTo($taskReceiver.StandardInput.BaseStream) }
-    finally { $taskReceiver.StandardInput.Close() }
+    # Close the raw stream: the text writer may append a byte order mark in 5.1.
+    finally { $taskReceiver.StandardInput.BaseStream.Dispose() }
     $taskTar.WaitForExit()
     $taskReceiver.WaitForExit()
     if ($taskTar.ExitCode -ne 0) { throw ('读取源文件夹未完整完成：' + $taskTarError.Result + '  请检查后重新导入；Windows 原文件保留。') }
@@ -139,7 +128,7 @@ try {
     Write-Host ('已导入：' + $imported)
     Write-Host '在 Claude-WSL.cmd files 打开的 Downloads 中，进入 Imports，即可找到本次文件夹副本。'
 } catch {
-    if ($taskReceiver) { try { $taskReceiver.StandardInput.Close() } catch {} }
+    if ($taskReceiver) { try { $taskReceiver.StandardInput.BaseStream.Dispose() } catch {} }
     if ($taskTar -and !$taskTar.HasExited) { $taskTar.Kill() }
     Write-Host $_.Exception.Message -ForegroundColor Red
     exit 1

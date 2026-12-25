@@ -255,7 +255,14 @@ def ensure_policy(gateway):
 
 AUTO_RECOVERY_CHECKS = 3
 
-def recovery_decision(previous, gateway, ok, resume, now):
+def is_ipv4(value):
+    try:
+        ipaddress.IPv4Address(value)
+        return True
+    except ValueError:
+        return False
+
+def recovery_decision(previous, gateway, ok, resume, now, unanswered=False):
     same_policy = previous.get('gateway') == gateway and previous.get('expected_ip') == EXPECTED
     age = now - previous.get('checked_at', 0)
     recent = 0 <= age < 12
@@ -264,6 +271,11 @@ def recovery_decision(previous, gateway, ok, resume, now):
         return True, True, 0, 'verified', False
     if ok and same_policy and previous.get('open') and recent:
         return True, True, 0, 'verified', False
+    if (unanswered and not resume and same_policy and recent and previous.get('open')
+            and previous.get('reason') != 'check_unanswered'):
+        # No address came back at all. Keep connections for one retry, but do not
+        # renew the kernel lease: it expires by itself if the retry fails or stalls.
+        return True, True, 0, 'check_unanswered', False
     successes = 0
     if eligible and ok:
         old = previous.get('recovery_successes', 0)
@@ -295,12 +307,13 @@ def evaluate(resume=False):
               and {p.get('endpoint') for p in results} == set(ENDPOINTS)
               and all(p.get('ok') and p.get('ip') == EXPECTED for p in results))
     opened, eligible, successes, reason, recovered = recovery_decision(
-        previous, gateway, ok, resume, time.time())
-    if opened:
+        previous, gateway, ok, resume, time.time(),
+        unanswered=not ok and not any(is_ipv4(p.get('ip')) and p['ip'] != EXPECTED for p in results))
+    if opened and ok:
         # A timed kernel lease also closes the gate if this monitor dies.
         nft(f'flush set inet claude_egress application_lease\n'
             f'add element inet claude_egress application_lease {{ {gateway} timeout 12s }}\n')
-    else:
+    elif not opened:
         close_gate(reason, recoverable=eligible)
     status = {'open': opened, 'gateway': gateway, 'expected_ip': EXPECTED,
               'probes': results, 'reason': reason,

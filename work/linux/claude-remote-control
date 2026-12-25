@@ -138,6 +138,12 @@ elif action=='stop':
                 os.kill(int(proc.name),signal.SIGTERM)
         except OSError:pass
     print('Remote desktop stopped')
+elif action=='credential':
+    fd=os.open(desktop_state/'credential',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd) as f:
+        info=os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid!=pwd.getpwnam('claude').pw_uid or info.st_size!=8:raise SystemExit('Invalid credential file')
+        print(f.read())
 elif action=='status':
     try:gateway,address=routes()
     except (OSError,ValueError,StopIteration,subprocess.SubprocessError):gateway=address=None
@@ -150,4 +156,4 @@ elif action=='status':
         except OSError:pass
     print(json.dumps({'desktop_ready':desktop_alive(),'rdp':bool(alive('rdp','xrdp')),
         'bridge':bool(alive('bridge','socat')),'network_enabled':flag.exists(),'wsl_ip':address,'gateway':gateway,'trial_active':trial_active}))
-else:raise SystemExit('Expected ensure, stop or status')
+else:raise SystemExit('Expected ensure, stop, credential or status')

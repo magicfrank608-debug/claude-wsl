@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Launch the official Linux Cursor inside the existing isolated Xfce session."""
+"""Launch Linux Cursor or Devin (by the installed name) inside the existing isolated Xfce session."""
 import json
 import fcntl
 import os
@@ -14,8 +14,13 @@ from urllib.parse import unquote
 STATE = Path('/run/claude-workspace')
 RUNTIME = STATE / 'input-method/trial-desktop'
 HOME = Path.home()
-PROFILE = HOME / '.config/Cursor-WSLg'
-RECORD = HOME / '.local/state/cursor-xfce/session.json'
+if Path(sys.argv[0]).name.startswith('devin'):
+    APP, SCHEME = 'Devin', 'devin://'
+    BINARY = str(HOME / '.local/opt/devin-desktop/3.12.32/usr/share/devin-desktop/devin-desktop')
+else:
+    APP, SCHEME, BINARY = 'Cursor', 'cursor://', '/usr/share/cursor/cursor'
+PROFILE = HOME / f'.config/{APP}-WSLg'
+RECORD = HOME / f'.local/state/{APP.lower()}-xfce/session.json'
 
 def fail(message, code=1):
     print(message, file=sys.stderr)
@@ -36,8 +41,8 @@ if not check:
     expect_url = False
     for argument in arguments:
         if expect_url:
-            if not argument.startswith('cursor://'):
-                fail('Expected a Cursor application link.')
+            if not argument.startswith(SCHEME):
+                fail(f'Expected a {APP} application link.')
             expect_url = False
         elif argument == '--open-url':
             expect_url = True
@@ -89,7 +94,7 @@ for proc in Path('/proc').glob('[0-9]*'):
     except (OSError, ValueError, UnicodeError, KeyError):
         continue
 if not sessions:
-    fail('Xfce desktop is not ready. Open Trial-Claude-WSL.cmd desktop first.', 20)
+    fail('Xfce desktop is not ready. Open Claude-WSL.cmd trial first.', 20)
 if len(sessions) != 1:
     fail('Multiple Xfce sessions found; cannot choose a desktop safely.')
 session_pid, session_start, desktop_env = sessions[0]
@@ -106,12 +111,12 @@ reuse = False
 try:
     pid = int((PROFILE / 'code.lock').read_text().strip())
     proc = Path('/proc') / str(pid)
-    if proc.exists() and str((proc / 'exe').readlink()) == '/usr/share/cursor/cursor':
+    if proc.exists() and str((proc / 'exe').readlink()) == BINARY:
         previous = json.loads(RECORD.read_text()) if RECORD.exists() else {}
         identity = {'pid': pid, 'start_time': start_time(pid), 'desktop_pid': session_pid,
                     'desktop_start': session_start, 'display': desktop_env['DISPLAY']}
         if any(previous.get(key) != value for key, value in identity.items()):
-            fail('Save your work and normally exit the standalone Linux Cursor before reopening it inside Xfce.', 21)
+            fail(f'Save your work and normally exit the standalone Linux {APP} before reopening it inside Xfce.', 21)
         reuse = True
 except (OSError, ValueError, json.JSONDecodeError):
     pass
@@ -119,7 +124,7 @@ if not reuse and RECORD.exists():
     try:
         pending = json.loads(RECORD.read_text())
         if pending['pid'] != os.getpid() and start_time(pending['pid']) == pending['start_time']:
-            fail('Cursor is already starting. Please retry shortly.', 22)
+            fail(f'{APP} is already starting. Please retry shortly.', 22)
     except (OSError, ValueError, KeyError, json.JSONDecodeError):
         pass
 
@@ -142,9 +147,7 @@ if not reuse:
     temporary.write_text(json.dumps(record, indent=2))
     temporary.chmod(0o600)
     temporary.replace(RECORD)
-os.execve('/usr/share/cursor/cursor', ['/usr/share/cursor/cursor',
+os.execve(BINARY, [BINARY,
           '--user-data-dir=' + str(PROFILE), '--password-store=gnome-libsecret',
           '--ozone-platform=x11', '--proxy-server=http://127.0.0.1:3128',
           '--proxy-bypass-list=localhost;127.0.0.1;[::1]'] + arguments, env)
-
-

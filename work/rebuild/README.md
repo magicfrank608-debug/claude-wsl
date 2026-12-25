@@ -37,6 +37,6 @@ python -B work/rebuild/rebuild.py verify --production --name Claude-WSL
 
 ## 维护安装源
 
-作者工作区中的 Linux 受管内容位于 `work/linux`，安装路径、权限和 SHA-256 位于 `work/rebuild/guest/files.json`。运行 `python -B work/rebuild/guest/Verify-Live.py --distro Claude-WSL` 可只读核对当前实例受管文件。基础软件锁位于 `work/rebuild/base/base-lock.json`，含种子哈希、包版本、架构、独立介质哈希和独立程序的关键文件哈希。Windows 源文件清单和可移植模板位于作者工作区的 `work/rebuild/host`。
+作者工作区中的 Linux 受管内容位于 `work/linux`，安装路径和权限位于 `work/rebuild/guest/files.json`。运行 `python -B work/rebuild/guest/Verify-Live.py --distro Claude-WSL` 可只读核对当前实例受管文件。基础软件锁位于 `work/rebuild/base/base-lock.json`，含种子哈希、包版本、架构、独立介质哈希和独立程序的关键文件哈希。Windows 源文件清单和可移植模板位于作者工作区的 `work/rebuild/host`。
 
 在作者工作区或干净的解压目录执行 `python -B work/rebuild/package.py pack <新文件.zip>` 可发布新包。打包器只选取清单中的文件，完成后逐项回读归档并生成外部 SHA-256。可用 `python -B work/rebuild/package.py check <文件.zip>` 检查已有归档。

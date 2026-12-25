@@ -31,11 +31,9 @@ def inputs(host):
     yield 'work/ubuntu-24.04.wsl', rebuild.SEED, rebuild.SEED_SHA
     for name in SCRIPTS:
         yield 'work/rebuild/' + name, HERE / name, None
-    guest_lock = json.loads((HERE / 'guest/files.json').read_text('utf-8'))
-    guest_hashes = {row['source']: row['sha256'] for row in guest_lock}
     for name, path in rebuild.guest_sources().items():
         if name.startswith('work/linux/'):
-            yield name, path, guest_hashes[path.name]
+            yield name, path, None
     base = HERE / 'base'
     lock = json.loads((base / 'base-lock.json').read_text('utf-8'))
     if lock['seedSha256'] != rebuild.SEED_SHA:

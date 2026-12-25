@@ -28,10 +28,19 @@ if [[ -e "/run/netns/$namespace" && "$(stat -f -c %T "/run/netns/$namespace")" !
 fi
 if [[ ! -e "/run/netns/$namespace" ]]; then
     ip netns add "$namespace"
-    ip netns exec "$namespace" nft -f "$config/network.nft"
-    ip netns exec "$namespace" sysctl -qw net.ipv6.conf.all.disable_ipv6=1
-    ip netns exec "$namespace" sysctl -qw net.ipv6.conf.default.disable_ipv6=1
-    ip netns exec "$namespace" ip link set lo up
+    # A half-configured namespace would be reused by the next start, so remove it on failure.
+    ip netns exec "$namespace" /bin/bash -euc '
+        nft -f "$1/network.nft"
+        # Absent when the kernel runs without IPv6, which is isolated already.
+        if [[ -d /proc/sys/net/ipv6 ]]; then
+            sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1
+        fi
+        ip link set lo up
+    ' setup "$config" || {
+        ip netns delete "$namespace"
+        printf 'Could not configure the isolated network namespace.\n' >&2
+        exit 1
+    }
 fi
 ip netns exec "$namespace" ip -j link | jq -e 'length == 1 and .[0].ifname == "lo"' >/dev/null
 ip netns exec "$namespace" ip -j route | jq -e 'length == 0' >/dev/null
