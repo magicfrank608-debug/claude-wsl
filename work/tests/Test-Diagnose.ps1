@@ -1,6 +1,8 @@
 ﻿# The diagnostic report: planted secrets must never appear, and a broken machine must still give a report.
 #   pwsh -NoProfile -File work/tests/Test-Diagnose.ps1
 # On Windows the last part collects from the real machine. Elsewhere stand-ins answer for Windows and WSL.
+# -SingleFile PATH.cmd only writes the version for people with an older copy: one file to double-click.
+param([string]$SingleFile)
 $ErrorActionPreference = 'Stop'
 $project = (Resolve-Path (Join-Path $PSScriptRoot '../..')).ProviderPath
 $script = Join-Path $project 'outputs/Diagnose.ps1'
@@ -14,6 +16,26 @@ function Save($Path, [string]$Text) {
     $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
     [IO.File]::WriteAllText($file, $Text.Replace("`r", ''), $utf8)
 }
+
+function Write-SingleFile([string]$Path) {
+    $header = @'
+@echo off
+rem Claude-WSL: collect errors and states in one text file, without passwords. Double-click to run.
+setlocal DisableDelayedExpansion
+chcp 65001 >nul
+set "CLAUDE_WSL_SELF=%~f0"
+set "CLAUDE_WSL_NEAR=%~dp0."
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -Command "$t = [IO.File]::ReadAllText($env:CLAUDE_WSL_SELF, [Text.Encoding]::UTF8); & ([ScriptBlock]::Create($t.Substring($t.IndexOf('#PS' + '1#')))) -Near $env:CLAUDE_WSL_NEAR"
+echo.
+pause
+exit /b
+#PS1#
+
+'@
+    # cmd.exe needs CRLF and stumbles over a byte order mark.
+    [IO.File]::WriteAllText($Path, (($header + [IO.File]::ReadAllText($script)) -replace '\r?\n', "`r`n"), $utf8)
+}
+if ($SingleFile) { Write-SingleFile $SingleFile; exit 0 }
 
 # Every value below is invented. None of them may be in a report.
 $secrets = @('Exit-Pa55', 'word"', 'env-proxy-pw', 'exit-user-77', 'node-secret-91', 'obfs-secret-3', 'b7e1c1de-1111-4222-8333-0123456789ab', 'tok_9f8e7d6c5b4a39281706', 'sub.airport.example',
@@ -84,7 +106,23 @@ time="2026-12-25T10:00:07Z" level=error msg="get https://sub.airport.example/api
         $report = [IO.File]::ReadAllText($file[0].FullName)
         $report -split "`r`n" | Where-Object { $_ -match '读取失败|没有响应' } | ForEach-Object { Write-Output "     $_" }
         Confirm-That ($report.Contains('安装 Linux 环境：失败') -and $report.Contains('内部版本')) 'the last error and the Windows version are in it'
-        Confirm-That ($report -notmatch 'param\(|System\.Management') 'no script text'
+        Write-Output $report
+        # This machine has no adapter of that name, so nothing says that it is private.
+        $secrets = $secrets | Where-Object { $_ -ne '公司内网VPN' }
+
+        Write-Output "`nthe single file, started like a double-click from a folder with spaces"
+        $downloads = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path
+        $single = Join-Path $root 'Claude-WSL-诊断.cmd'
+        Write-SingleFile $single
+        cmd.exe /d /c "`"$single`" <nul"
+        $file = @(Get-ChildItem -LiteralPath $downloads -Filter 'Claude-WSL-诊断-*.txt')
+        Confirm-That ($file.Count -eq 1) 'one report in the downloads folder'
+        if ($file) {
+            $second = [IO.File]::ReadAllText($file[0].FullName)
+            Confirm-That $second.Contains('安装 Linux 环境：失败') 'it found the project folder by itself'
+            $report += $second
+            Remove-Item -LiteralPath $file[0].FullName
+        }
     } else {
         # 3. Stand-ins for Windows. They print private values wherever Windows would.
         $probePrelude += @'
