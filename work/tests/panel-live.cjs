@@ -74,7 +74,7 @@ async function main() {
   await step('manual refresh', 'subscription-update', {});
   assert.equal((await call('status')).body.protected, true);
   feed.close();
-  await step('back to the plain exit', 'apply', { ...through, subscription: null });
+  await step('back to the plain exit', 'apply', { ...config, subscription: null });
   panel.server.close();
 }
 main().then(() => process.exit(0), e => { console.error(e.message); process.exit(1); });
