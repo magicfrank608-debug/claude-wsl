@@ -116,19 +116,19 @@ unreadable)
     check 'a failed backup stops the reinstallation' said '备份失败'
     check 'and deletes nothing' guest grep -q mine /home/claude/projects/keep ;;
 uninstall)
-    export HOME=$USERPROFILE FAKE_NO_FIREWALL=1; mkdir -p "$HOME/Desktop"
+    export HOME=$USERPROFILE; mkdir -p "$HOME/Desktop"
     setup 0 "${new[@]}"
     guest bash -c 'install -d -o claude -g claude /home/claude/projects; echo mine >/home/claude/projects/keep; chown claude: /home/claude/projects/keep'
-    touch "$FAKE_WSL/break-start"; wsl.exe --terminate Claude-WSL; setup 1 -Uninstall
+    touch "$FAKE_WSL/break-start"; wsl.exe --terminate Claude-WSL; FAKE_NO_FIREWALL=1 setup 1 -Uninstall
     check 'a distribution that cannot be backed up is kept' said '没有改动它'
-    rm "$FAKE_WSL/break-start"; setup 0 -Uninstall
+    rm "$FAKE_WSL/break-start"; FAKE_NO_FIREWALL=1 setup 0 -Uninstall
     check 'the distribution is gone' bash -c '! wsl.exe --list --quiet | grep -q Claude-WSL'
     check 'the proxy and its settings are gone' test ! -e "$FAKE_ROOT/runtime/proxy" -a ! -e "$FAKE_ROOT/runtime/components.json"
     setup 0 "${new[@]}"
     check 'a later installation restores the backup' guest grep -q mine /home/claude/projects/keep
-    touch "$FAKE_WSL/break-start"; wsl.exe --terminate Claude-WSL; setup 0 -Uninstall -NoBackup
+    touch "$FAKE_WSL/break-start"; wsl.exe --terminate Claude-WSL; FAKE_NO_FIREWALL=1 setup 0 -Uninstall -NoBackup
     check 'a broken one can be removed without a backup' bash -c '! wsl.exe --list --quiet | grep -q Claude-WSL'
-    setup 0 -Uninstall
+    FAKE_NO_FIREWALL=1 setup 0 -Uninstall
     check 'uninstalling twice does no harm' test ! -e "$FAKE_ROOT/runtime/proxy" ;;
 *) echo "Unknown scenario: $name" >&2; exit 1 ;;
 esac
