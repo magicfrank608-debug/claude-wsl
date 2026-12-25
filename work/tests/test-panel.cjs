@@ -34,7 +34,7 @@ async function fixture(t, overrides = {}) {
     setEgressIp: log('ip'), start: log('start'), stop: log('stop'),
     guardStatus: async () => ({ ...ok, out: JSON.stringify({ open: true, monitor_alive: true, expected_ip: '8.8.8.8', kernel_lease: 'elements = { 172.20.0.1 }' }) }),
     checks: async () => ({ ...ok, out: '[{"Name":"Node.js","Ok":true,"Detail":"22","Later":false}]' }),
-    guestComponents: async () => ({ ...ok, out: '["core"]' }),
+    guestState: async () => ({ ...ok, out: 'complete\n["core"]' }),
     ...overrides,
   };
   const { server, token } = createPanel({ root, system, restart: () => calls.push('restart') });
@@ -212,11 +212,45 @@ test('destructive and malformed installation requests are refused', async t => {
   assert.equal((await f.request('/api/repair', { what: 'x' })).status, 400);
 });
 
-test('the environment lists components without starting a stopped distribution', async t => {
-  const f = await fixture(t, { distro: async () => 'stopped', guestComponents: () => assert.fail('booted') });
+test('an installation that stopped half-way continues with the address of the page', async t => {
+  const seen = [];
+  const f = await fixture(t, { guestState: async () => ({ ...ok, out: 'unfinished' }), setup: async (root, args) => { seen.push(args); return ok; } });
+  // Left behind by an earlier installation; the distribution knows better.
   fs.writeFileSync(path.join(f.dir, '../components.json'), '["core","gui"]');
-  const e = (await f.request('/api/environment')).json();
-  assert.deepEqual(e.installed, ['core', 'gui']);
+  assert.deepEqual((await f.request('/api/environment')).json().unfinished, []);
+  const refused = await f.request('/api/install', { mode: 'update', components: ['core'] });
+  assert.equal(refused.status, 400);
+  assert.match(refused.text, /继续安装/);
+  for (const mode of ['update', 'install']) {
+    await f.request('/api/install', { mode, components: ['core', 'gui'], proxy: input() });
+    const job = await settled(f);
+    assert.deepEqual([job.title, job.ok, job.steps[0].name], ['继续安装', true, '保存代理设置'], JSON.stringify(job));
+  }
+  assert.deepEqual(seen, [1, 2].map(() => ['-Components', 'core,gui', '-ExpectedIp', '8.8.8.8']));
+});
+
+test('an update downloads only components that are new', async t => {
+  const seen = [];
+  let state = 'complete\n["core"]';
+  const f = await fixture(t, { distro: async () => 'stopped', guestState: async () => ({ ...ok, out: state }), setup: async (root, args) => { seen.push(args); return ok; } });
+  const update = async components => { await f.request('/api/install', { mode: 'update', components }); await settled(f); };
+  await update(['core', 'ssh']);
+  state = 'complete';  // The first releases kept no list.
+  await update(['core']);
+  assert.deepEqual(seen, [['-Components', 'ssh'], []]);
+});
+
+test('the environment lists components without starting a stopped distribution', async t => {
+  const f = await fixture(t, { distro: async () => 'stopped', guestState: () => assert.fail('booted') });
+  const record = value => fs.writeFileSync(path.join(f.dir, '../components.json'), value);
+  let e = (await f.request('/api/environment')).json();
+  assert.deepEqual([e.installed, e.unfinished], [null, null], 'nobody knows yet');
+  record('{"unfinished":["core","gui"]}');
+  e = (await f.request('/api/environment')).json();
+  assert.deepEqual([e.installed, e.unfinished, e.guestOutdated], [null, ['core', 'gui'], false]);
+  record('["core","gui"]');
+  e = (await f.request('/api/environment')).json();
+  assert.deepEqual([e.installed, e.unfinished], [['core', 'gui'], null]);
   assert.equal(e.components[0].name, 'core');
   assert.equal(e.checks[0].ok, true);
 });

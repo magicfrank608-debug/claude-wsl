@@ -35,6 +35,8 @@ Ubuntu 安全补丁、Node.js、Firefox 和 Claude Desktop 用 `.\Claude-WSL upd
 
 想彻底重来，就点“删除并重新安装”。它会先备份项目、Claude 登录状态、Git 和 SSH 设置，装好后自动恢复，其他文件会丢失。它还会关闭所有 WSL 程序，包括 Docker Desktop。备份在 `%LOCALAPPDATA%\Claude-WSL-Backup`，里面有登录信息，确认没问题后请自行删除。
 
+安装中途失败或被关掉时，重新打开界面，点“**继续安装**”就会接着装。中断的安装里还没有个人文件，也可以直接“删除并重新安装”。
+
 用 Git 克隆的，运行 `git pull` 后同样双击打开。
 
 ## 组件
@@ -107,6 +109,7 @@ node --test work/tests/test-panel.cjs
 node work/tests/test-mihomo.cjs /path/to/mihomo
 python3 work/tests/test-import.py
 docker run --rm --privileged -v "$PWD:/src:ro" ubuntu:24.04 bash /src/work/tests/guest-e2e.sh
+work/tests/setup-resume.sh /path/to/ubuntu-24.04-wsl-amd64.wsl   # 安装中断后的继续和重装，需要 Docker 和 pwsh
 ```
 
 在 Windows 上另外运行 `powershell.exe -NoProfile -File .\work\tests\Test-ProxyRestart.ps1`。GitHub Actions 还会在真实的 Windows 和 WSL 2 上运行 `Test-Windows.ps1`，覆盖安装、面板、隔离、导入、应用安装和更新。它会改动系统，只适合一次性机器。

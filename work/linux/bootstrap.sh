@@ -35,11 +35,17 @@ apt_options=(-o Acquire::Languages=none -o Acquire::Retries=3 -o APT::Update::Er
 if [[ -n "$proxy_url" ]]; then
     apt_options+=(-o "Acquire::http::Proxy=$proxy_url" -o "Acquire::https::Proxy=$proxy_url")
 fi
-apt-get "${apt_options[@]}" update
-command -v python3 >/dev/null || apt-get "${apt_options[@]}" install -y --no-install-recommends python3
+# An earlier run can have stopped inside dpkg, or after deploy.py sent apt through the workspace proxy.
+dpkg --configure -a || true
+[[ "$packages_only" == true ]] || rm -f /etc/apt/apt.conf.d/99claude-workspace-proxy
+command -v python3 >/dev/null || { apt-get "${apt_options[@]}" update; apt-get "${apt_options[@]}" install -y --no-install-recommends python3; }
 package_list=$(python3 "$deploy" packages ${components:+--with "$components"})
 mapfile -t packages <<<"$package_list"
-apt-get "${apt_options[@]}" install -y --no-install-recommends "${packages[@]}"
+states=$(dpkg-query -W -f '${db:Status-Abbrev}\n' "${packages[@]}" 2>/dev/null) && ! grep -qv '^ii' <<<"$states" || {
+    apt-get "${apt_options[@]}" update
+    apt-get "${apt_options[@]}" install -y --no-install-recommends --fix-broken
+    apt-get "${apt_options[@]}" install -y --no-install-recommends "${packages[@]}"
+}
 [[ "$packages_only" == false ]] || exit 0
 
 pin=$(mktemp)

@@ -126,18 +126,30 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex'), re
   }
 
   const manifest = () => JSON.parse(fs.readFileSync(path.join(root, 'work', 'rebuild', 'guest', 'components.json'), 'utf8'));
+  // Neither installed nor unfinished: a stopped distribution without a record, which only starting it can tell.
+  // Setup.ps1 records { unfinished: [components] } first and the list of installed components at the end.
+  async function installation(distro, start) {
+    const known = { installed: null, unfinished: null };
+    if (distro === 'missing') return known;
+    let record = null;
+    try { record = JSON.parse(fs.readFileSync(path.join(root, 'runtime', 'components.json'), 'utf8')); } catch {}
+    if (distro === 'running' || start) {
+      const [state, list] = (await system.guestState()).out.split(/\r?\n/);
+      if (state === 'unfinished') return { ...known, unfinished: record?.unfinished ?? [] };
+      if (state === 'complete') { try { return { ...known, installed: JSON.parse(list) }; } catch { return { ...known, old: true }; } }
+    }
+    return Array.isArray(record) ? { ...known, installed: record } : { ...known, unfinished: record?.unfinished ?? null };
+  }
   async function environment() {
     const [checks, distro] = await Promise.all([system.checks(root), system.distro()]);
-    let installed = null;
-    if (distro === 'running') { try { installed = JSON.parse((await system.guestComponents()).out); } catch {} }
-    if (!installed && distro !== 'missing') { try { installed = JSON.parse(fs.readFileSync(path.join(root, 'runtime', 'components.json'), 'utf8')); } catch {} }
+    const { installed, unfinished, old = false } = await installation(distro);
     let list = [];
     try { list = JSON.parse(checks.out.slice(checks.out.indexOf('['))); } catch { list = [{ Name: '环境检查', Ok: false, Later: false, Detail: tail(checks) }]; }
     return {
       checks: list.map(c => ({ name: c.Name, ok: c.Ok, later: c.Later, detail: c.Detail })),
       components: Object.entries(manifest()).map(([name, c]) => ({ name, label: c.label, about: c.about, requires: c.requires, offline: Boolean(c.offline) })),
-      distro, installed,
-      guestOutdated: distro !== 'missing' && !(fs.existsSync(guestFile) && fs.readFileSync(guestFile, 'utf8') === guestDigest(root)),
+      distro, installed, unfinished, old,
+      guestOutdated: distro !== 'missing' && !unfinished && !(fs.existsSync(guestFile) && fs.readFileSync(guestFile, 'utf8') === guestDigest(root)),
     };
   }
   async function saveProxy(input) {
@@ -182,6 +194,8 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex'), re
             const r = await system.setEgressIp(saved.egressIp);
             if (r.code !== 0 && /Expected boot/.test(r.err))
               throw new Error('Linux 端版本过旧，请先点“更新”。');
+            if (r.code !== 0 && /No such file/.test(r.err))
+              throw new Error('代理设置已保存，但上次安装没有完成。请刷新页面，再点“继续安装”。');
             return r;
           });
         }
@@ -190,23 +204,30 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex'), re
     },
     // Answers at once; the page follows the job through its status.
     install: async input => {
-      const { mode, components = [], proxy, confirm } = input;
+      const { mode, proxy, confirm } = input;
+      let { components = [] } = input;
       const known = manifest();
       if (!['install', 'update', 'reinstall'].includes(mode)) throw new config.InputError('请求格式不正确。');
       if (!Array.isArray(components) || components.some(c => !Object.hasOwn(known, c))) throw new config.InputError('有不认识的组件。');
       if (mode === 'reinstall' && confirm !== true) throw new config.InputError('请先确认删除旧环境。');
+      if (job?.running) throw Object.assign(new Error('另一项操作正在进行。'), { status: 409 });
       const distro = await system.distro();
-      if (mode === 'install' && distro !== 'missing') throw new config.InputError('已经安装过了，请刷新页面。');
       if (mode !== 'install' && distro === 'missing') throw new config.InputError('还没有安装，请刷新页面。');
+      const found = await installation(distro, mode !== 'reinstall');
+      const resume = mode !== 'reinstall' && Boolean(found.unfinished);
+      if (mode === 'install' && distro !== 'missing' && !resume) throw new config.InputError('已经安装过了，请刷新页面。');
+      // Only new components need the network before the update. The first releases installed all of these.
+      if (mode === 'update' && !resume) components = components.filter(c => !(found.installed ?? ['core', 'gui']).includes(c));
+      const fresh = mode !== 'update' || resume;
       let egressIp;
-      if (mode !== 'update') {
-        if (!proxy?.egressIp?.trim()) throw new config.InputError('请填写固定 IP（网站看到的地址）。');
+      if (fresh) {
+        if (!proxy?.egressIp?.trim()) throw new config.InputError(resume ? '上次安装没有完成。请核对代理和固定 IP，再点“继续安装”。' : '请填写固定 IP（网站看到的地址）。');
         ({ egressIp } = config.stage(root, proxy, false, pending));
       }
       const args = [...(components.length ? ['-Components', components.join(',')] : []), ...(egressIp ? ['-ExpectedIp', egressIp] : []), ...(mode === 'reinstall' ? ['-Reinstall'] : [])];
-      const title = { install: '安装', update: '更新', reinstall: '重新安装' }[mode];
+      const title = resume ? '继续安装' : { install: '安装', update: '更新', reinstall: '重新安装' }[mode];
       const running = runJob(title, async step => {
-        if (mode !== 'update') await step('保存代理设置', () => saveProxy(proxy));
+        if (fresh) await step('保存代理设置', () => saveProxy(proxy));
         const digest = guestDigest(root);
         await runScript(onText => system.setup(root, args, onText));
         fs.writeFileSync(guestFile, digest);
