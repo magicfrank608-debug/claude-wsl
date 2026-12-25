@@ -6,7 +6,8 @@ param(
     [string]$Components = 'core',
     [string]$Add,
     [string]$OldSource,         # Install this older checkout first
-    [switch]$Reinstall          # Then replace it instead of updating it
+    [switch]$Reinstall,         # Then replace it instead of updating it
+    [switch]$Resume             # Let the first installation fail half-way, then continue it in the panel
 )
 $ErrorActionPreference = 'Stop'
 $env:WSL_UTF8 = '1'
@@ -62,6 +63,20 @@ if ($OldSource) {
     & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/test -s /home/claude/projects/keep.txt
     Confirm-That ($LASTEXITCODE -eq 0) 'projects are kept'
 }
+if ($Resume) {
+    # apt reaches nothing through this proxy, so Ubuntu is there but the Linux account is not.
+    foreach ($again in @(), @('-Reinstall')) {
+        Step "a failed installation $again"
+        & $powershell -NoProfile -STA -ExecutionPolicy Bypass -File (Join-Path $root 'outputs/Setup.ps1') -Yes -ExpectedIp $public -Components core -Image $Image -Mihomo $Mihomo -Proxy http://127.0.0.1:9 @again
+        Confirm-That ($LASTEXITCODE -eq 1) 'it stops'
+        & wsl.exe -d Claude-WSL -u root --exec /usr/bin/test -e /home/claude
+        Confirm-That ($LASTEXITCODE -eq 1) 'before the Linux account exists'
+        & wsl.exe -d Claude-WSL -u root --exec /usr/bin/test -e /root/first
+        Confirm-That ($LASTEXITCODE -eq 1) 'in a new Ubuntu'
+        & wsl.exe -d Claude-WSL -u root --exec /usr/bin/touch /root/first
+    }
+    & wsl.exe --terminate Claude-WSL
+}
 
 Step 'local exit'
 $exitExe = Join-Path $scratch 'exit-proxy.exe'
@@ -82,7 +97,7 @@ try {
 
     Step 'apply the configuration through the panel'
     # A new installation also goes through the panel, which downloads Ubuntu and mihomo.
-    & node.exe (Join-Path $PSScriptRoot 'panel-live.cjs') $local $public $(if (!$OldSource) { 'install' })
+    & node.exe (Join-Path $PSScriptRoot 'panel-live.cjs') $local $public $(if ($Resume) { 'resume' } elseif (!$OldSource) { 'install' })
     if ($LASTEXITCODE -ne 0) { throw 'Panel test failed.' }
 
     Step 'isolation'

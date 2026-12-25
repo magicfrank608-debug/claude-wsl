@@ -21,11 +21,14 @@ $env:WSL_UTF8 = '1'
 $name = 'Claude-WSL'
 $firewallRule = 'Claude-WSL-Proxy'
 $root = Split-Path -Parent $PSScriptRoot
+$customDirectory = $PSBoundParameters.ContainsKey('InstallDirectory')
 $proxyDirectory = Join-Path $root 'runtime/proxy'
 $proxyExe = Join-Path $proxyDirectory 'mihomo.exe'
 $downloads = Join-Path ([IO.Path]::GetTempPath()) 'claude-wsl-setup'
 $backups = Join-Path $env:LOCALAPPDATA 'Claude-WSL-Backup'
 $pending = Join-Path $backups 'pending.json'  # A backup that still has to be restored
+$record = Join-Path $root 'runtime/components.json'  # What is installed, for the panel
+$personal = 'projects', '.claude', '.claude.json', '.gitconfig', '.ssh'
 $stage = '/var/lib/claude-workstation-rebuild/source'
 $wsl = Join-Path $env:SystemRoot 'System32/wsl.exe'
 
@@ -166,6 +169,21 @@ Remove-NetFirewallRule -Name '$firewallRule' -ErrorAction SilentlyContinue
     try { $result = Start-Process @arguments } catch { $result = $null }
     if (!$result -or $result.ExitCode -ne 0) { Write-Host '没有添加防火墙规则。如果出口检测无响应，请重新运行 setup。' -ForegroundColor Yellow }
 }
+# False for an installation that stopped half-way: deploy.py writes wsl.conf last.
+function Test-Installed {
+    $probe = 'if test -x /usr/local/sbin/claude-egress-guard && grep -q claude-egress-guard /etc/wsl.conf; then echo complete; else echo unfinished; fi'
+    $state = "$(& $wsl -d $name -u root --exec /bin/bash -c $probe | Select-Object -Last 1)".Trim()
+    if ($state -notin 'complete', 'unfinished') { throw "WSL 无法启动 $name，所以没有改动它。请重启电脑再试。如果仍然这样，而且确定里面没有需要的文件，请运行 wsl --unregister $name，再重新安装。" }
+    $state -eq 'complete'
+}
+# Only for an unfinished installation, and only when Linux positively says so. The account
+# and its home directory are among the last things an installation creates.
+function Test-NoPersonalFiles {
+    $probe = 'if test -e /home/claude; then cd /home/claude && ls -A && echo end-of-list; else echo no-home; fi'
+    $names = @(& $wsl -d $name -u root --exec /bin/bash -c $probe | ForEach-Object { $_.Trim() })
+    if (!$names.Count) { return $false }
+    $names[-1] -eq 'no-home' -or ($names[-1] -eq 'end-of-list' -and !($names | Where-Object { $_ -in $personal }))
+}
 # Personal files of the old installation. The archive holds the Claude sign-in, so it stays
 # in the user's own profile.
 function Backup-Personal {
@@ -173,7 +191,7 @@ function Backup-Personal {
     $null = New-Item -ItemType Directory -Force -Path $backups
     $archive = Join-Path $backups ('personal-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss') + '.tar.gz')
     & $wsl --terminate $name | Out-Null
-    $list = 'cd /home/claude && exec tar -czf - $(ls -d projects .claude .claude.json .gitconfig .ssh 2>/dev/null)'
+    $list = 'cd /home/claude && exec tar -czf - $(ls -d ' + ($personal -join ' ') + ' 2>/dev/null)'
     $process = Start-NativeProcess $wsl @('-d', $name, '-u', 'claude', '--exec', '/bin/bash', '-c', $list)
     $errors = $process.StandardError.ReadToEndAsync()
     $file = [IO.File]::Create($archive)
@@ -203,30 +221,41 @@ function Restore-Personal([string]$Archive) {
     if ($process.ExitCode -ne 0) { throw "恢复失败，备份仍在 ${Archive}：$($errors.Result)" }
     Write-Host '已恢复项目、Claude 登录状态和 Git 设置。'
 }
+# A backup that a stopped reinstallation still has to restore.
+function Get-PendingBackup {
+    if (!(Test-Path -LiteralPath $pending)) { return }
+    $saved = try { Get-Content -LiteralPath $pending -Raw | ConvertFrom-Json } catch { $null }
+    if ($saved.archive -and (Test-Path -LiteralPath $saved.archive)) { return $saved }
+    Write-Host "上次重新安装留下的备份找不到了，这次不恢复。其他备份在 $backups。" -ForegroundColor Yellow
+    Move-Item -LiteralPath $pending -Destination "$pending.old" -Force
+}
 function Read-ExpectedIp {
+    if (!$ExpectedIp -and $Yes) { throw '缺少固定 IP（网站看到的地址）。请填写后再试。' }
     if (!$ExpectedIp) { $script:ExpectedIp = (Read-Host '网站应看到的公网出口 IPv4（由代理供应商提供）').Trim() }
     if (!(Test-ExitAddress $ExpectedIp)) { throw '公网出口 IP 须为 IPv4 地址。' }
 }
 # Everything that can fail or needs an answer happens before the old distribution is deleted.
-function Remove-Distribution {
+function Remove-Distribution([bool]$Complete, $Resume) {
     if (!$ExpectedIp) {
         # Keep the configured address. The first releases stored it inside the guard.
         $find = 'cat /etc/claude-workspace/expected-egress-ip 2>/dev/null || grep -m1 ^EXPECTED /usr/local/sbin/claude-egress-guard | tr -dc 0-9.'
-        $address = ([string](& $wsl -d $name -u root --exec /bin/bash -c $find | Select-Object -Last 1)).Trim()
+        $address = "$(& $wsl -d $name -u root --exec /bin/bash -c $find | Select-Object -Last 1)".Trim()
         if (Test-ExitAddress $address) { $script:ExpectedIp = $address; Write-Host "沿用原来的出口 IP：$address" }
     }
     Read-ExpectedIp
     if (!$Image) { $script:Image = Get-UbuntuImage }
     Install-Proxy
-    $archive = Backup-Personal
+    $archive = if (!$Complete -and (Test-NoPersonalFiles)) { Write-Host '上次安装没有完成，里面还没有个人文件，不需要备份。' } else { Backup-Personal }
     Write-Host "`n接下来会永久删除旧的 $name，其中没有备份的文件（例如下载目录和数据库）会丢失。" -ForegroundColor Yellow
     Write-Host '还会运行 wsl --shutdown，关闭包括 Docker Desktop 在内的所有 WSL 环境。请先保存工作。' -ForegroundColor Yellow
     if (!$Yes -and (Read-Host '输入 DELETE 确认') -cne 'DELETE') { throw '已取消，旧版没有删除。' }
     Write-Phase '删除旧版'
     & (Join-Path $PSScriptRoot 'Start-Claude-WSL.ps1') -Mode Stop
-    @{archive=$archive; ip=$ExpectedIp} | ConvertTo-Json | Set-Content -LiteralPath $pending -Encoding UTF8
+    # An earlier backup that was never restored holds the real files, so it stays the pending one.
+    $new = $archive -and !$Resume
+    if ($new) { @{archive=$archive; ip=$ExpectedIp} | ConvertTo-Json | Set-Content -LiteralPath $pending -Encoding UTF8 }
     & $wsl --unregister $name
-    if ($LASTEXITCODE -ne 0) { Remove-Item -LiteralPath $pending; throw '无法删除旧版。' }
+    if ($LASTEXITCODE -ne 0) { if ($new) { Remove-Item -LiteralPath $pending }; throw '无法删除旧版。' }
     # Older versions leave their firewall rules in the shared WSL network.
     & $wsl --shutdown
 }
@@ -249,12 +278,21 @@ function Connect-Workspace {
 }
 function Install-Distribution {
     Read-ExpectedIp
+    [IO.File]::WriteAllText($record, (@{unfinished=@($Components -split ',')} | ConvertTo-Json -Compress))
     if (!((Get-Distributions) -contains $name)) {
         if (!$Image) { $script:Image = Get-UbuntuImage }
-        # Removing a distribution can leave its empty directory behind.
-        if (Get-ChildItem -LiteralPath $InstallDirectory -Force -ErrorAction SilentlyContinue | Select-Object -First 1) { throw "安装目录不是空的：$InstallDirectory" }
+        # Removing a distribution can leave its empty directory behind, and an interrupted import its disk.
+        if (Get-ChildItem -LiteralPath $InstallDirectory -Force -ErrorAction SilentlyContinue | Select-Object -First 1) {
+            if ($customDirectory) { throw "安装目录不是空的：$InstallDirectory" }
+            Write-Host "$InstallDirectory 里有以前留下的文件，没有改动它们。这次装到旁边的新目录。" -ForegroundColor Yellow
+            $script:InstallDirectory += '-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss')
+        }
         & $wsl --import $name $InstallDirectory $Image --version 2
         if ($LASTEXITCODE -ne 0) { throw '导入 Ubuntu 失败。' }
+    } else {
+        Write-Host '上次安装没有完成，现在接着装。'
+        # Ends a package manager that still runs, and lets WSL write its DNS settings again.
+        & $wsl --terminate $name | Out-Null
     }
     Write-Phase '安装 Linux 环境'
     Copy-GuestSources
@@ -270,6 +308,9 @@ function Update-Distribution {
     $add = if ($Components) { @('--with', $Components) } else { @() }
     if ($Components) {
         # The installed distribution reaches the package mirror only through its verified exit.
+        # A first installation can have stopped before these two.
+        Install-Proxy
+        Install-FirewallRule
         & (Join-Path $PSScriptRoot 'Start-Claude-WSL.ps1') -Mode Init
         if ($LASTEXITCODE -ne 0) { throw '固定出口不可用，无法下载新组件。请先在面板中修好代理。' }
         $route = (& $wsl -d $name -u root --exec ip -j route | ConvertFrom-Json) | Where-Object dst -eq 'default' | Select-Object -First 1
@@ -289,14 +330,11 @@ try {
     $null = New-Item -ItemType Directory -Force -Path $downloads
     $exists = (Get-Distributions) -contains $name
     # An interrupted reinstallation continues here instead of backing up an empty system.
-    $resume = if (Test-Path -LiteralPath $pending) { Get-Content -LiteralPath $pending -Raw | ConvertFrom-Json }
+    $resume = Get-PendingBackup
     if ($resume -and !$ExpectedIp) { $ExpectedIp = $resume.ip }
-    $remove = $Reinstall -and $exists -and !$resume
-    $installed = $false
-    if ($exists -and !$remove) {
-        & $wsl -d $name -u root --exec /usr/bin/test -x /usr/local/sbin/claude-egress-guard
-        $installed = $LASTEXITCODE -eq 0
-    }
+    $complete = $exists -and (Test-Installed)
+    $remove = $Reinstall -and $exists -and !($resume -and $complete)
+    $installed = $complete -and !$remove
     if (!$PSBoundParameters.ContainsKey('Components') -and !$Yes) {
         $list = Get-Content -LiteralPath (Join-Path $root 'work/rebuild/guest/components.json') -Raw -Encoding UTF8 | ConvertFrom-Json
         Write-Host "`n可选组件："
@@ -305,11 +343,11 @@ try {
         $Components = (Read-Host $prompt).Replace('，', ',').Replace(' ', '')
     }
     if (!$Components -and !$installed) { $Components = 'gui' }
-    if ($remove) { Remove-Distribution }
+    if ($remove) { Remove-Distribution $complete $resume }
     if ($installed) { Update-Distribution } else { Install-Distribution }
     # The panel shows the installed components without starting the distribution.
     $selected = & $wsl -d $name -u root --exec /bin/cat /var/lib/claude-workstation-rebuild/components.json
-    if ($LASTEXITCODE -eq 0) { [IO.File]::WriteAllText((Join-Path $root 'runtime/components.json'), ($selected -join '')) }
+    if ($LASTEXITCODE -eq 0) { [IO.File]::WriteAllText($record, ($selected -join '')) }
     if ($installed) { & $wsl -d $name -u root --exec /usr/local/sbin/claude-egress-guard remove }
     & $wsl --terminate $name | Out-Null
     if (Test-Path -LiteralPath $pending) {

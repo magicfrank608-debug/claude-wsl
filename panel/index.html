@@ -201,7 +201,8 @@ function showStatus(s) {
   const g = s.guard, rows = [];
   if (s.distro === 'missing') verdict('还没有安装', 'wait', '填好订阅和固定 IP，选择安装内容，然后点“开始安装”。');
   else if (s.distro === 'busy') verdict('正在' + s.job.title, 'wait', '请保持这个页面和黑色窗口打开。');
-  else if (s.distro === 'stopped') verdict('未运行', 'wait', '点“恢复网络”启动并核验固定 IP。');
+  else if (env?.unfinished) verdict('上次安装没有完成', 'wait', '核对下面的设置，再点“继续安装”，会从中断的地方接着装。');
+  else if (s.distro === 'stopped') verdict('未运行', 'wait', unknown() ? '没有找到安装记录。点下面的“更新或继续安装”。' : '点“恢复网络”启动并核验固定 IP。');
   else if (!g) verdict('无法读取守卫状态', 'bad', s.guardError || '');
   else if (s.protected) verdict('固定 IP 已生效', 'ok', '当前 IP：' + g.expectedIp);
   else verdict('网络已断开', 'bad', g.open ? '守卫监控未在运行，内核放行已过期。点“恢复网络”重试。'
@@ -250,7 +251,11 @@ function buttons(s = last) {
   last = s;
   const locked = busy || dead || !s || Boolean(s.job?.running);
   const missing = s?.distro === 'missing', there = ['running', 'stopped'].includes(s?.distro);
-  $('netActions').hidden = $('proxyActions').hidden = $('update').hidden = $('reinstall').hidden = $('apps').hidden = !there;
+  const unfinished = Boolean(env?.unfinished), usable = there && !unfinished;
+  $('update').hidden = $('reinstall').hidden = !there;
+  $('netActions').hidden = $('proxyActions').hidden = $('apps').hidden = !usable;
+  $('update').textContent = unfinished ? '继续安装' : unknown() ? '更新或继续安装' : '更新';
+  $('update').className = unfinished ? 'main' : '';
   $('install').hidden = !missing;
   $('start').disabled = $('apply').disabled = locked || !s.proxyBinary;
   $('close').disabled = $('stop').disabled = locked || s.distro !== 'running';
@@ -258,7 +263,7 @@ function buttons(s = last) {
   $('apps').disabled = locked || !s.protected;
   $('newsGo').disabled = $('check').disabled = locked;
   $('subLoad').disabled = $('verge').disabled = $('pick').disabled = $('subUpdate').disabled = locked;
-  $('launch').hidden = !there;
+  $('launch').hidden = !usable;
   for (const b of $('launch').children) b.disabled = locked;
 }
 
@@ -326,6 +331,8 @@ for (const b of document.getElementsByName('exitKind')) b.onchange = () => { exi
 
 // ---- installation
 const ready = () => env.checks.every(c => c.ok || c.later);
+// Stopped and without a record, so nobody knows yet whether the installation was completed.
+const unknown = () => Boolean(env) && env.distro !== 'missing' && !env.installed && !env.unfinished && !env.old;
 const REPAIR = { 'WSL 2': ['wsl', '自动安装 WSL'], 'WSL 网络模式': ['nat', '改为 NAT 模式'] };
 const LAUNCH = [
   ['code', '启动 Claude Code', 'core', 'main'], ['desktop', 'Claude Desktop', 'gui'], ['browser', '浏览器', 'gui'], ['files', '文件管理器', 'gui'],
@@ -351,13 +358,13 @@ async function loadEnvironment() {
     return row;
   }));
   showUpdate();
-  const have = env.installed, fresh = env.distro === 'missing';
-  $('partsHint').textContent = fresh ? '不确定就保持默认，以后随时可以添加。' : have ? '勾选要添加的内容，再点“更新”。已安装的内容会一起更新。' : '这是旧版安装的环境。点“更新”会升级并识别已有内容。';
+  const have = env.installed, fresh = env.distro === 'missing' || Boolean(env.unfinished);
+  $('partsHint').textContent = fresh ? '不确定就保持默认，以后随时可以添加。' : unknown() ? '没有找到安装记录。可能上次没有装完，也可能是旧版。点“更新或继续安装”会自动判断。' : have ? '勾选要添加的内容，再点“更新”。已安装的内容会一起更新。' : '这是旧版安装的环境。点“更新”会升级并识别已有内容。';
   $('parts').replaceChildren(...env.components.filter(c => !c.offline || have?.includes(c.name)).map(c => {
     const label = document.createElement('label'), box = document.createElement('input'), text = document.createElement('span'), about = document.createElement('small');
     label.className = 'part'; box.type = 'checkbox'; box.value = c.name;
     const installed = have?.includes(c.name);
-    box.checked = c.name === 'core' || installed || (fresh && c.name === 'gui');
+    box.checked = c.name === 'core' || installed || (fresh && (env.unfinished?.length ? env.unfinished : ['gui']).includes(c.name));
     box.disabled = c.name === 'core' || installed;
     text.textContent = c.label + (installed ? '（已安装）' : ''); about.textContent = c.about; text.append(about); label.append(box, text);
     box.onchange = () => follow(c.name, box.checked);
@@ -366,7 +373,7 @@ async function loadEnvironment() {
   $('launch').replaceChildren(...LAUNCH.filter(l => !have ? l[2] === 'core' : have.includes(l[2])).map(([name, text, , kind]) => button(text, kind || '', async () => {
     if ((await act('open', { name }))?.ok) say(name === 'paste' || name === 'export' ? '请看弹出的窗口。' : name.startsWith('import') ? '请在弹出的窗口中选择。导入后的位置会显示在那个窗口里。' : '正在打开，第一次可能需要半分钟。', 'ok');
   })));
-  buttons();
+  last ? showStatus(last) : buttons();
 }
 const box = name => $('parts').querySelector(`[value=${name}]`);
 // Checking a component also checks what it needs; clearing one clears what needs it.
@@ -380,12 +387,13 @@ function follow(name, on) {
 const chosen = () => [...$('parts').querySelectorAll('input:checked')].map(b => b.value).filter(v => !env.installed?.includes(v));
 async function setup(mode, extra = {}) {
   let proxy;
-  if (mode !== 'update' && (!await loaded() || !(proxy = input()))) return;
+  if (mode !== 'update' || env.unfinished) { if (!await loaded() || !(proxy = input())) return; }
   const components = mode === 'reinstall' ? [...$('parts').querySelectorAll('input:checked')].map(b => b.value) : chosen();
   if (await act('install', { mode, components, proxy, ...extra })) { setupSeen = true; scrollTo({ top: 0, behavior: 'smooth' }); }
+  else if (unknown()) await loadEnvironment(); // The distribution runs now and says that it is unfinished.
 }
 $('install').onclick = () => setup('install');
-$('update').onclick = () => { if (confirm('更新会关闭 Claude-WSL 里正在运行的程序，请先保存工作。继续？')) setup('update'); };
+$('update').onclick = () => { if (env.unfinished || confirm('更新会关闭 Claude-WSL 里正在运行的程序，请先保存工作。继续？')) setup('update'); };
 // ---- new versions of this program, then of the Linux files
 let update = null, running;
 function showUpdate() {

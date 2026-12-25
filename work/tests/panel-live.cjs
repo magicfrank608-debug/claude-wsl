@@ -1,4 +1,4 @@
-// Drives the real panel backend on Windows: node panel-live.cjs EXIT_SERVER PUBLIC_IP [install]
+// Drives the real panel backend on Windows: node panel-live.cjs EXIT_SERVER PUBLIC_IP [install|resume]
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { createPanel, listen } = require('../../panel/server.cjs');
@@ -21,16 +21,16 @@ async function main() {
     console.log('ok   ' + label);
   };
   const config = { nodes: [], exit: { type: 'socks5', server, port: 11080, username: 'tester', password: 'test-password' }, egressIp };
-  if (mode === 'install') {
+  if (mode) {
     const before = (await call('environment')).body;
-    assert.deepEqual([before.distro, before.checks.filter(c => !c.ok && !c.later)], ['missing', []], JSON.stringify(before));
-    const accepted = await call('install', { mode: 'install', components: ['core'], proxy: config });
+    assert.deepEqual([before.distro, before.unfinished, before.checks.filter(c => !c.ok && !c.later)], mode === 'resume' ? ['stopped', ['core'], []] : ['missing', null, []], JSON.stringify(before));
+    const accepted = await call('install', { mode: mode === 'resume' ? 'update' : 'install', components: ['core'], proxy: config });
     assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
     let job, percent = false;
     do { await wait(500); ({ job } = (await call('status')).body); percent ||= job.percent > 0; } while (job.running);
     console.log(job.steps.map(s => `     ${s.state} ${s.name} ${s.detail}`).join('\n'));
     if (!job.ok) throw new Error(job.log.slice(-40).join('\n'));
-    assert.ok(percent, 'download progress');
+    assert.ok(percent || mode === 'resume', 'download progress');
     assert.equal((await call('status')).body.protected, true);
     assert.deepEqual((await call('environment')).body.installed, ['core']);
     console.log('ok   one click installs everything and verifies the fixed IP');

@@ -32,6 +32,8 @@ WSLCONF = Path("/etc/wsl.conf")
 HOME = Path("/home/claude")
 RDP = Path("/etc/claude-remote-desktop")
 SSH = HOME / ".local/share/cursor-ssh"
+# Written last. The first marks a complete installation; before it, an interrupted one still needs its network.
+BOOT = (WSLCONF, Path("/etc/resolv.conf"), Path("/etc/apt/apt.conf.d/99claude-workspace-proxy"))
 LINKS = {
     "/usr/local/bin/cursor-linux": ("apps", "/usr/local/bin/cursor-desktop-isolated"),
     "/etc/localtime": ("core", "/usr/share/zoneinfo/Etc/UTC"),
@@ -327,8 +329,8 @@ def install(rows, pin, args):
             kept.append(str(path))
             continue
         written[str(path)] = digest(data)
-        # Commit the boot configuration only after the whole customization and key setup succeeded.
-        if path != WSLCONF:
+        # Commit the boot and network configuration only after the whole customization and key setup succeeded.
+        if path not in BOOT:
             write(path, data, row["owner"], row["group"], int(row["mode"], 8))
     for name, (component, destination) in LINKS.items():
         if component not in args.components:
@@ -359,7 +361,8 @@ def install(rows, pin, args):
         data = next(data for path, _, data in rows if path == WSLCONF)
         safe = b"\n".join(line for line in data.split(b"\n") if not line.startswith(b"command="))
         write(WSLCONF, safe)
-    write(target(WSLCONF, args.rehearsal), next(data for path, _, data in rows if path == WSLCONF))
+    for path in reversed(BOOT):
+        write(target(path, args.rehearsal), next(data for p, _, data in rows if p == path))
     if kept:
         print("Kept your own version of: " + ", ".join(kept))
 

@@ -58,7 +58,8 @@ module.exports = {
   open: (root, name) => spawn(path.join(system32, 'cmd.exe'), ['/d', '/s', '/c', `"start "Claude-WSL" cmd.exe /d /s /c ""${path.join(root, 'Claude-WSL.cmd')}" ${name}""`],
     { stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).on('error', () => {}),
   assist: (root, what) => run(POWERSHELL, ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'outputs', 'Assist.ps1'), what], { timeout: 1800 * 1000 }),
-  guestComponents: () => guest(['/bin/cat', '/var/lib/claude-workstation-rebuild/components.json']),
+  // Starts the distribution. "complete" as in Test-Installed of Setup.ps1, then the components.
+  guestState: () => guest(['/bin/bash', '-c', 'if test -x ' + GUARD + ' && grep -q claude-egress-guard /etc/wsl.conf; then echo complete; cat /var/lib/claude-workstation-rebuild/components.json 2>/dev/null; else echo unfinished; fi; exit 0'], { timeout: 60000 }),
   hasProxyBinary: root => fs.existsSync(path.join(root, 'runtime', 'proxy', 'mihomo.exe')),
   proxyProgram: root => path.join(root, 'runtime', 'proxy', 'mihomo.exe'),
   fetchProxyProgram: root => run(POWERSHELL, script(root, ['-ProxyOnly']), { timeout: 600000 }),
