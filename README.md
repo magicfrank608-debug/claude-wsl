@@ -45,9 +45,10 @@ cmd /c "wsl -d Claude-WSL -u claude --exec tar -czf - -C /home/claude projects >
 ```bat
 Claude-WSL.cmd stop
 wsl --unregister Claude-WSL
+wsl --shutdown
 ```
 
-先备份，再 `stop`，最后删除，顺序不能变。`stop` 会清除断网规则，否则新装的环境无法联网。漏掉时运行 `wsl --shutdown` 即可。
+`wsl --shutdown` 会关闭所有 WSL 发行版，包括 Docker Desktop，请先保存其中的工作。这一步用来清除残留的断网规则，否则新装的环境无法联网。
 
 更新代码后按“安装”一节重新运行 `Claude-WSL.cmd setup`。`runtime/proxy/` 不受影响，留在原目录就不用重填代理。换新目录时，把整个 `runtime/proxy/` 复制过去。
 
