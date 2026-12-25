@@ -19,6 +19,8 @@ if /I "%command%"=="stop" goto stop
 if /I "%command%"=="update" goto update
 if /I "%command%"=="update-desktop" goto update_desktop
 
+if /I "%command%"=="panel" node.exe "%~dp0panel\server.cjs" & exit /b
+
 echo Unknown command: %command%
 echo Run Claude-WSL.cmd help for available commands.
 exit /b 2
@@ -41,7 +43,7 @@ exit /b %errorlevel%
 :stop
 call :launch_start Stop
 exit /b %errorlevel%
-:update-desktop
+:update_desktop
 call :launch_start UpdateDesktop
 exit /b %errorlevel%
 :update
@@ -79,6 +81,7 @@ echo   files          Open the WSL file manager
 echo   import-files   Import selected files
 echo   import-folder  Import a folder
  echo   code           Check or start Claude Code
+echo   panel          Open the proxy and fixed-egress control panel
 echo   maintenance    Open the maintenance shell
 echo   stop           Stop Claude-WSL
 echo   update         Update installed applications

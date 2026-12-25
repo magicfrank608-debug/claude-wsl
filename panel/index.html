@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Claude-WSL 出口控制</title>
+<style nonce="__NONCE__">
+:root{color-scheme:light dark;--bg:#f3f5f6;--card:#fff;--ink:#182126;--dim:#5b6a72;--line:#d5dce0;--accent:#1f5f8b;--ok:#19704a;--bad:#a8322a;--wait:#8a5a00}
+@media(prefers-color-scheme:dark){:root{--bg:#12181b;--card:#1b2327;--ink:#e6ecef;--dim:#9aa9b1;--line:#344047;--accent:#7db8e0;--ok:#63c795;--bad:#f08b80;--wait:#e2b256}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Segoe UI","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+main{max-width:860px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:17px;margin:0 0 16px;font-weight:600}
+h2{font-size:17px;margin:0}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:20px;margin-bottom:16px}
+p{margin:0}.dim{color:var(--dim);font-size:13.5px}
+#verdict{font-size:26px;font-weight:600;line-height:1.3}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.wait{color:var(--wait)}
+.head{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+button{font:inherit;padding:6px 14px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--ink);cursor:pointer}
+button:hover:not(:disabled){border-color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+button.main{background:var(--accent);border-color:var(--accent);color:var(--card);font-weight:600}
+button.danger{color:var(--bad);border-color:currentColor}
+button.small{padding:2px 10px;font-size:13.5px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 20px;margin:18px 0 0;padding-top:16px;border-top:1px solid var(--line)}
+dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.node{border-top:1px solid var(--line);padding:16px 0 4px;margin-top:16px}
+.grid{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-top:12px}
+label{display:block;grid-column:span 2;font-size:13.5px;color:var(--dim)}
+label.wide{grid-column:span 3}label.full{grid-column:1/-1}
+input,select,textarea{display:block;width:100%;margin-top:3px;padding:7px 9px;font:inherit;font-size:15px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px}
+textarea{font:13px/1.5 Consolas,monospace;min-height:92px;resize:vertical}
+details{margin:12px 0}summary{cursor:pointer;color:var(--dim);font-size:13.5px}
+#message{margin-top:12px;overflow-wrap:anywhere}#message:empty{display:none}
+#steps{list-style:none;margin:12px 0 0;padding:0}#steps li{padding:3px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:600px){label,label.wide{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<main>
+<h1>Claude-WSL 出口控制</h1>
+
+<section aria-labelledby="verdict">
+  <div class="head">
+    <div aria-live="polite"><p id="verdict">正在读取状态…</p><p id="why" class="dim"></p></div>
+    <div class="actions">
+      <button id="start">恢复网络</button>
+      <button id="close" class="danger">立即断网</button>
+      <button id="stop">停止 WSL</button>
+    </div>
+  </div>
+  <dl id="facts"></dl>
+</section>
+
+<section id="job" hidden aria-live="polite"><h2 id="jobTitle"></h2><ul id="steps"></ul></section>
+
+<form id="form" novalidate>
+<section>
+  <div class="head"><div><h2>上游代理</h2><p class="dim">第一跳。按顺序使用，前一个不可用时自动切到下一个。</p></div>
+  <button type="button" id="add">添加上游</button></div>
+  <div id="nodes"></div>
+</section>
+<section>
+  <h2>固定 IP 出口</h2>
+  <p class="dim">第二跳。所有流量最终从这个 SOCKS5 代理出去。</p>
+  <div class="grid">
+    <label class="wide">代理服务器 IPv4<input name="xServer" inputmode="decimal" autocomplete="off"></label>
+    <label class="wide">端口<input name="xPort" inputmode="numeric" autocomplete="off"></label>
+    <label class="wide">用户名<input name="xUser" autocomplete="off"></label>
+    <label class="wide">密码<input name="xPass" type="password" autocomplete="new-password"></label>
+    <label class="full">公网出口 IP<input name="egress" inputmode="decimal" autocomplete="off" placeholder="留空则保持当前设置"></label>
+  </div>
+  <p class="dim">公网出口 IP 是网站看到的地址，可能与代理服务器地址不同，以供应商提供的为准。检测结果与它不一致时会自动断网。</p>
+</section>
+<div class="actions"><button class="main" id="apply">保存并应用</button><button type="button" id="validate">仅校验</button></div>
+<p id="message" role="status"></p>
+</form>
+</main>
+
+<template id="nodeTpl">
+<div class="node">
+  <div class="head"><strong></strong><div class="actions"><button type="button" class="small up">上移</button><button type="button" class="small del">删除</button></div></div>
+  <div class="grid">
+    <label class="wide">名称<input data-k="name" autocomplete="off"></label>
+    <label class="wide">协议<select data-k="type"></select></label>
+    <label class="wide">服务器 IPv4<input data-k="server" inputmode="decimal" autocomplete="off"></label>
+    <label class="wide">端口<input data-k="port" inputmode="numeric" autocomplete="off"></label>
+    <label class="wide">用户名（没有则留空）<input data-k="username" autocomplete="off"></label>
+    <label class="wide">密码<input data-k="password" type="password" autocomplete="new-password"></label>
+  </div>
+  <details><summary>高级参数（mihomo 字段，JSON）</summary>
+    <label>vless / vmess 的 uuid、ss 的 cipher、TLS 等写在这里。******** 表示沿用已保存的值。<textarea data-k="extra" spellcheck="false"></textarea></label>
+  </details>
+</div>
+</template>
+
+<script nonce="__NONCE__">
+const $ = id => document.getElementById(id);
+const form = $('form'), F = form.elements;
+let token = location.hash.slice(1);
+try { token ? sessionStorage.setItem('panel', token) : token = sessionStorage.getItem('panel') || ''; } catch {}
+history.replaceState(null, '', '/');
+const TYPES = ['socks5', 'http', 'vless', 'vmess', 'trojan', 'hysteria2', 'ss'];
+const REASONS = {
+  verified: '两个检测点都返回了预期 IP。', manual_close: '已手动断网，点“恢复网络”重新核验。',
+  egress_check_failed: '出口 IP 检测未通过，已自动断网。', recovery_checks_pending: '检测已恢复正常，正在连续复核。',
+  boot_or_policy_change: '刚启动或策略有变，等待核验。', manual_resume_required: '需要点“恢复网络”重新核验。',
+  egress_ip_change: '出口 IP 刚更换，等待核验。', invalid_proxy_configuration: '代理配置无效或启动失败。',
+  monitor_error: '守卫监控出错，点“恢复网络”重试。', preflight_error: '启动前检查出错，点“恢复网络”重试。',
+};
+let busy = false, dead = false, egressTouched = false;
+
+async function api(name, data) {
+  const r = await fetch('/api/' + name, { method: data ? 'POST' : 'GET', headers: { 'X-Panel-Token': token }, body: data && JSON.stringify(data) });
+  const j = await r.json();
+  if (!r.ok) { if (r.status === 401) dead = true; throw new Error(j.error); }
+  return j;
+}
+const time = s => s ? new Date(s * 1000).toLocaleString('zh-CN', { hour12: false }) : '';
+function say(text, kind = '') { $('message').textContent = text; $('message').className = kind; }
+function verdict(text, kind, why = '') { $('verdict').textContent = text; $('verdict').className = kind; $('why').textContent = why; }
+function probeText(p) { return new URL(p.endpoint).hostname + '：' + (p.ip || '无响应') + (p.ok ? '' : '（不符）'); }
+
+function showStatus(s) {
+  const g = s.guard, rows = [];
+  if (s.distro === 'missing') verdict('未安装 Claude-WSL', 'wait', '可以先保存代理配置，部署发行版后再应用。');
+  else if (s.distro === 'stopped') verdict('未运行', 'wait', '点“恢复网络”启动代理并核验出口。');
+  else if (!g) verdict('无法读取守卫状态', 'bad', s.guardError || '');
+  else if (s.protected) verdict('出口已锁定', 'ok', REASONS.verified);
+  else verdict('网络已断开', 'bad', g.open ? '守卫监控未在运行，内核放行已过期。点“恢复网络”重试。'
+    : (REASONS[g.reason] || g.reason || '') + (g.reason === 'recovery_checks_pending' ? `（${g.recovery.join('/')}）` : ''));
+  if (!s.proxyBinary) rows.push(['缺少文件', 'runtime/proxy/mihomo.exe 不存在，无法应用配置']);
+  if (g) {
+    rows.push(['预期出口 IP', g.expectedIp || '未设置']);
+    rows.push(['实际检测', g.probes.length ? g.probes.map(probeText).join('　') : '暂无']);
+    rows.push(['守卫监控', g.monitorAlive ? '运行中' : '未运行']);
+    if (g.checkedAt) rows.push(['上次检测', time(g.checkedAt)]);
+    if (g.lastFailure) rows.push(['最近一次异常', time(g.lastFailure.at) + '　' + (g.lastFailure.probes || []).map(probeText).join('　')]);
+    if (g.lastRecovery) rows.push(['最近自动恢复', time(g.lastRecovery)]);
+    if (!egressTouched && g.expectedIp) F.egress.value = g.expectedIp;
+  }
+  $('facts').hidden = !rows.length;
+  $('facts').replaceChildren(...rows.flatMap(([k, v]) => {
+    const a = document.createElement('dt'), b = document.createElement('dd');
+    a.textContent = k; b.textContent = v; return [a, b];
+  }));
+  showJob(s.job);
+  buttons(s);
+}
+function showJob(job) {
+  $('job').hidden = !job;
+  if (!job) return;
+  $('jobTitle').textContent = job.title + (job.running ? '：进行中' : job.ok ? '：完成' : '：失败');
+  const word = { running: ['进行中', 'wait'], done: ['完成', 'ok'], failed: ['失败', 'bad'], skipped: ['提示', 'wait'] };
+  $('steps').replaceChildren(...job.steps.map(s => {
+    const li = document.createElement('li'), tag = document.createElement('span');
+    [tag.textContent, tag.className] = word[s.state];
+    li.append(tag, '　' + s.name + (s.detail ? '\n' + s.detail : ''));
+    return li;
+  }));
+}
+let last = null;
+function buttons(s = last) {
+  last = s;
+  const locked = busy || dead || Boolean(s?.job?.running);
+  for (const id of ['start', 'apply', 'validate']) $(id).disabled = locked || !s?.proxyBinary;
+  $('start').disabled ||= s?.distro === 'missing';
+  $('close').disabled = $('stop').disabled = locked || s?.distro !== 'running';
+}
+
+function addNode(n = { type: 'socks5', extra: {} }) {
+  const el = $('nodeTpl').content.firstElementChild.cloneNode(true);
+  const q = k => el.querySelector(`[data-k=${k}]`);
+  q('type').append(...TYPES.map(t => new Option(t, t)));
+  el.dataset.origin = n.origin ?? '';
+  for (const k of ['name', 'type', 'server', 'port', 'username']) q(k).value = n[k] ?? '';
+  if (n.hasPassword) q('password').placeholder = '已保存，留空则不变';
+  q('extra').value = JSON.stringify(n.extra ?? {}, null, 2);
+  const sync = () => { if (['vless', 'vmess', 'ss'].includes(q('type').value)) el.querySelector('details').open = true; };
+  q('type').onchange = sync; sync();
+  el.querySelector('.del').onclick = () => { el.remove(); number(); };
+  el.querySelector('.up').onclick = () => { el.previousElementSibling?.before(el); number(); };
+  $('nodes').append(el); number();
+  return el;
+}
+function number() {
+  [...$('nodes').children].forEach((el, i) => {
+    el.querySelector('strong').textContent = `上游 ${i + 1}`;
+    el.querySelector('.up').disabled = i === 0;
+  });
+}
+function collect() {
+  const nodes = [...$('nodes').children].map((el, i) => {
+    const v = k => el.querySelector(`[data-k=${k}]`).value;
+    let extra;
+    try { extra = JSON.parse(v('extra').trim() || '{}'); } catch { throw new Error(`上游 ${i + 1}：高级参数不是有效的 JSON。`); }
+    return { origin: el.dataset.origin, name: v('name'), type: v('type'), server: v('server'), port: v('port').trim(), username: v('username'), password: v('password'), extra };
+  });
+  return { nodes, exit: { server: F.xServer.value, port: F.xPort.value.trim(), username: F.xUser.value, password: F.xPass.value }, egressIp: F.egress.value };
+}
+async function loadConfig() {
+  const c = await api('config');
+  $('nodes').replaceChildren();
+  c.nodes.length ? c.nodes.forEach(addNode) : addNode();
+  const x = c.exit || {};
+  F.xServer.value = x.server ?? ''; F.xPort.value = x.port ?? ''; F.xUser.value = x.username ?? '';
+  F.xPass.value = ''; F.xPass.placeholder = x.hasPassword ? '已保存，留空则不变' : '';
+  if (c.error) say('现有配置无法读取：' + c.error + ' 保存后会覆盖它。', 'bad');
+}
+
+let polling = false;
+async function poll() {
+  if (polling || dead || document.hidden) return;
+  polling = true;
+  try { showStatus(await api('status')); }
+  catch (e) { last = null; buttons(); verdict(dead ? '会话已失效' : '面板已退出', 'bad', dead ? e.message : '重新运行 Claude-WSL.cmd panel。守卫不受影响。'); }
+  finally { polling = false; }
+}
+async function act(name, data = {}) {
+  if (busy) return;
+  busy = true; buttons(); say('');
+  const timer = setInterval(poll, 1000);
+  try {
+    const r = await api(name, data);
+    if (r.steps) showJob(r);
+    return r;
+  } catch (e) { say(e.message, 'bad'); }
+  finally { clearInterval(timer); busy = false; buttons(); poll(); }
+}
+$('start').onclick = () => act('start');
+$('close').onclick = () => act('close');
+$('stop').onclick = () => { if (confirm('停止 WSL 会结束其中所有程序，未保存的工作会丢失。继续？')) act('stop'); };
+$('add').onclick = () => addNode().querySelector('input').focus();
+F.egress.oninput = () => { egressTouched = true; };
+function input() { try { return collect(); } catch (e) { say(e.message, 'bad'); } }
+$('validate').onclick = async () => { const d = input(); if (d && (await act('validate', d))?.ok) say('格式校验通过。尚未保存，也未测试连通性。', 'ok'); };
+form.onsubmit = async e => {
+  e.preventDefault();
+  const d = input();
+  if (!d) return;
+  const r = await act('apply', d);
+  if (!r) return;
+  if (r.steps.some(s => s.name === '写入代理配置' && s.state === 'done')) { egressTouched = !r.ok; await loadConfig().catch(() => {}); }
+  r.ok ? say('已完成，详情见上方。', 'ok') : say('没有完成，请看上方的失败步骤。核验通过前不会放行网络。', 'bad');
+};
+loadConfig().catch(e => say(e.message, 'bad'));
+poll(); setInterval(poll, 5000);
+document.addEventListener('visibilitychange', poll);
+</script>
+</body>
+</html>
