@@ -2,15 +2,15 @@
 Prints lines for GITHUB_OUTPUT. The quick tests of the linux job always run."""
 import json, re, sys
 
-ALL = ["new", "update", "replace", "components", "reinstall"]
+ALL = ["new", "update", "replace", "components", "maintain"]
 # Text and the page of the panel, which the linux job covers.
 LIGHT = r"\.md$|LICENSE$|^\.gitignore$|^panel/index\.html$"
 TESTS = r"^\.github/|^work/tests/select-tests\.py$"
 GUEST = r"^work/linux/|^work/rebuild/guest/|^work/tests/(guest-e2e\.sh|fake-proxy\.py|vnc-auth\.py)$"
 # These cases cover code that a new core installation does not reach.
 CASES = {
-    "components": r"^work/rebuild/guest/(components\.json|deploy\.py)$|^work/linux/(bootstrap\.sh|install-.*|update-.*)$|^outputs/(Setup|Start-WSL-Maintenance)\.ps1$",
-    "reinstall": r"^outputs/Setup\.ps1$",
+    "components": r"^work/rebuild/guest/(components\.json|deploy\.py)$|^work/linux/(bootstrap\.sh|install-.*|update-desktop)$|^outputs/Setup\.ps1$",
+    "maintain": r"^work/linux/(update-apps|install-tools\.sh)$|^outputs/(Setup|Start-WSL-Maintenance)\.ps1$",
     "update": r"^outputs/Setup\.ps1$|^work/rebuild/guest/deploy\.py$",
 }
 # Not part of the installed product, or covered by the linux and windows jobs.

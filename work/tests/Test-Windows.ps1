@@ -5,8 +5,8 @@ param(
     [Parameter(Mandatory)][string]$Mihomo,
     # new: a first installation through the panel, then every function. Enough for most changes.
     # update, replace: the same functions after updating or replacing the first public version.
-    # components, reinstall: only what those two add to a core installation.
-    [ValidateSet('new', 'update', 'replace', 'components', 'reinstall')][string]$Case = 'new',
+    # components, maintain: only adding components, or updating all packages and reinstalling.
+    [ValidateSet('new', 'update', 'replace', 'components', 'maintain')][string]$Case = 'new',
     [string]$OldSource,         # Checkout of the first public version, for update and replace
     [string]$OldImage           # Snapshot of its installation. Created when missing
 )
@@ -186,15 +186,12 @@ try {
         Confirm-That ($version -match 'Claude Code') "code PROJECT --version: $version"
     }
 
-    if ($Case -eq 'components') {
+    if (!$functions) {
         Step 'applications'
         Invoke-Launcher 'InstallApps'
+    }
 
-        Step 'update everything'
-        Invoke-Script 'Start-WSL-Maintenance.ps1' @('-Mode', 'UpdateApps')
-        $left = (& wsl.exe -d Claude-WSL -u root --exec /usr/bin/apt-get -s upgrade) -match '^Inst .*-security'
-        Confirm-That (!$left) "no security update is left $left"
-
+    if ($Case -eq 'components') {
         Step 'add components to the running installation'
         & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/sed -i '1i# mine' /home/claude/.bashrc
         Invoke-Script 'Setup.ps1' @('-Components', 'desktop,ssh,devtools', '-Yes')
@@ -205,7 +202,12 @@ try {
         Invoke-Launcher 'Run' @('/usr/bin/dpkg-query', '-W', 'claude-desktop', 'xfce4-session', 'xrdp')
     }
 
-    if ($Case -ne 'reinstall') {
+    if ($Case -eq 'maintain') {
+        Step 'update everything'
+        Invoke-Script 'Start-WSL-Maintenance.ps1' @('-Mode', 'UpdateApps')
+        $left = (& wsl.exe -d Claude-WSL -u root --exec /usr/bin/apt-get -s upgrade) -match '^Inst .*-security'
+        Confirm-That (!$left) "no security update is left $left"
+    } else {
         Step 'online verification'
         Invoke-Launcher 'Run' @('/usr/local/bin/claude-verify-network')
     }
@@ -224,7 +226,7 @@ try {
         & wsl.exe --unregister Claude-Other
     }
 
-    if ($Case -eq 'reinstall') {
+    if ($Case -eq 'maintain') {
         Step 'one-command reinstallation'
         & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/projects/keep.txt
         & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/.claude/keep.txt
