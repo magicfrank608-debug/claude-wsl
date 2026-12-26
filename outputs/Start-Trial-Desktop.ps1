@@ -1,4 +1,9 @@
-﻿$desktopMutex = [Threading.Mutex]::new($false, 'Local\ClaudeWSL-TrialDesktop-Launcher')
+﻿# Prefer this engine's modules even when started from a PowerShell 7 terminal.
+if ($PSVersionTable.PSEdition -eq 'Desktop') {
+    $native = Join-Path $PSHOME 'Modules'
+    $env:PSModulePath = (@($native) + @($env:PSModulePath -split ';' | Where-Object { $_ -and $_ -ne $native })) -join ';'
+}
+$desktopMutex = [Threading.Mutex]::new($false, 'Local\ClaudeWSL-TrialDesktop-Launcher')
 $desktopMutexOwned = $false
 try {
     try { $desktopMutexOwned = $desktopMutex.WaitOne(0) }
@@ -18,28 +23,60 @@ $launchLog=Join-Path $PSScriptRoot ('trial-desktop-launch-'+$runId+'.log')
 $launchLog|Set-Content -LiteralPath (Join-Path $PSScriptRoot 'trial-desktop-last-log.txt') -Encoding utf8
 try {
     $launcher=Join-Path $PSScriptRoot 'Start-Claude-WSL.ps1'
+    # Windows PowerShell 5.1 can turn native stderr into a terminating
+    # error under *>> and Stop. Keep both pipes outside its error stream.
+    function Invoke-DesktopStage([string]$Stage) {
+        $info = New-Object Diagnostics.ProcessStartInfo
+        $info.FileName = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+        $info.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $launcher + '" -Mode ' + $Stage
+        if ($Stage -eq 'Run') { $info.Arguments += ' -Command /usr/local/bin/claude-trial-desktop' }
+        $info.UseShellExecute = $false
+        $info.CreateNoWindow = $true
+        $info.RedirectStandardOutput = $true
+        $info.RedirectStandardError = $true
+        $info.StandardOutputEncoding = [Text.Encoding]::UTF8
+        $info.StandardErrorEncoding = [Text.Encoding]::UTF8
+        "Starting $Stage" | Add-Content -LiteralPath $launchLog -Encoding utf8
+        $child = [Diagnostics.Process]::Start($info)
+        try {
+            $stdout = $child.StandardOutput.ReadToEndAsync()
+            $stderr = $child.StandardError.ReadToEndAsync()
+            $child.WaitForExit()
+            # A background proxy can retain inherited pipe handles after Init exits.
+            foreach ($stream in @($stderr, $stdout)) {
+                if ($stream.Wait(1000)) {
+                    if ($stream.Result) { $stream.Result.Trim() | Add-Content -LiteralPath $launchLog -Encoding utf8 }
+                } else {
+                    'Output pipe still open after child exit.' | Add-Content -LiteralPath $launchLog -Encoding utf8
+                }
+            }
+            "$Stage exit code $($child.ExitCode)" | Add-Content -LiteralPath $launchLog -Encoding utf8
+            return $child.ExitCode
+        } finally { $child.Dispose() }
+    }
     # A transient IP-check timeout closes the existing guard. Retry through the
     # normal launcher, preserving the pinned-exit and isolation checks.
     for($attempt=1;$attempt -le 3;$attempt++){
         ('Network initialization attempt '+$attempt) | Add-Content -LiteralPath $launchLog -Encoding utf8
-        & $launcher -Mode Init *>> $launchLog
-        if($LASTEXITCODE -eq 0){break}
+        $stageExit = Invoke-DesktopStage Init
+        if($stageExit -eq 0){break}
         if($attempt -lt 3){Start-Sleep -Seconds 2}
     }
-    if($LASTEXITCODE -ne 0){throw ('Desktop network initialization failed. Log: '+$launchLog)}
+    if($stageExit -ne 0){throw ('Desktop network initialization failed. Log: '+$launchLog)}
     # Read-only check: notify on degraded graphics; never restart or stop work.
     try {
-        & (Join-Path $PSScriptRoot 'Check-WSLg-Display.ps1') -WarnIfDegraded *>> $launchLog
+        & { $ErrorActionPreference = 'Continue'; & (Join-Path $PSScriptRoot 'Check-WSLg-Display.ps1') -WarnIfDegraded } *>&1 | Add-Content -LiteralPath $launchLog -Encoding utf8
     } catch {
         ('Display health check unavailable: '+$_.Exception.Message) | Add-Content -LiteralPath $launchLog -Encoding utf8
     }
-    & $launcher -Mode Run -Command @('/usr/local/bin/claude-trial-desktop') *>> $launchLog
-    if($LASTEXITCODE -ne 0){
+    $stageExit = Invoke-DesktopStage Run
+    if($stageExit -ne 0){
         $details=(Get-Content -LiteralPath $launchLog -Tail 12 -ErrorAction SilentlyContinue)-join [Environment]::NewLine
         throw ('Desktop startup failed. Log: '+$launchLog+[Environment]::NewLine+$details)
     }
 } catch {
     $failureMessage=$_.Exception.Message
+    $failureMessage | Add-Content -LiteralPath $launchLog -Encoding utf8 -ErrorAction SilentlyContinue
     $failureMessage | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'trial-desktop-error.txt') -Encoding utf8
     try {
         Add-Type -AssemblyName System.Windows.Forms
