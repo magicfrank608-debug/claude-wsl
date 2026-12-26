@@ -205,10 +205,35 @@ test('a failed application does not ask for the Linux update again', async t => 
 
 test('settings of another folder are offered, taken over and used at once', async t => {
   const f = await fixture(t, { setup: async (root, args) => { f.calls.push(args.join()); return ok; },
-    checks: async () => ({ ...ok, out: '[{"Name":"旧版文件夹","Ok":false,"Detail":"D:\\\\old","Later":true}]' }) });
+    checks: async () => ({ ...ok, out: '[{"Name":"旧版设置","Ok":false,"Detail":"D:\\\\old","Later":true},{"Name":"旧版文件夹","Ok":false,"Detail":"D:\\\\old","Later":true}]' }) });
   assert.equal((await f.request('/api/environment')).json().oldCopy, 'D:\\old');
   assert.equal((await f.request('/api/adopt', {})).json().ok, true);
   assert.deepEqual(f.calls, ['protect', '-Adopt', 'start']);
+});
+
+test('an old copy is removed on its own, and Linux only when asked', async t => {
+  let out = '[{"Name":"旧版文件夹","Ok":false,"Detail":"D:\\\\old","Later":true}]';
+  const f = await fixture(t, { checks: async () => ({ ...ok, out }), setup: async (root, args) => { f.calls.push(args.join()); return ok; } });
+  const noted = path.join(f.dir, '../old-folders.json');
+  const e = (await f.request('/api/environment')).json();
+  assert.deepEqual([e.oldFolders, e.oldCopy, e.configured], [['D:\\old'], null, false]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(noted)), ['D:\\old'], 'kept, because the traces of it disappear later');
+  out = 'failed';
+  await f.request('/api/environment');
+  assert.ok(fs.existsSync(noted), 'a failed check forgets nothing');
+  out = '[]';
+  await f.request('/api/environment');
+  assert.ok(!fs.existsSync(noted));
+
+  const good = { confirm: true, folder: ' "D:\\old one\\" ', linux: false };
+  for (const change of [{ confirm: false }, { linux: undefined }, { folder: '' }, { folder: 'old' }, { folder: '-Uninstall' }, { folder: 'D:\\' }, { folder: 5 }])
+    assert.equal((await f.request('/api/remove-old', { ...good, ...change })).status, 400, JSON.stringify(change));
+  assert.deepEqual(f.calls, []);
+  await f.request('/api/remove-old', good); await settled(f);
+  await f.request('/api/remove-old', { ...good, linux: true }); await settled(f);
+  fs.writeFileSync(path.join(f.dir, 'exit.json'), '{}');
+  await f.request('/api/remove-old', good); await settled(f);
+  assert.deepEqual(f.calls, ['-RemoveOld,D:\\old one', '-RemoveOld,D:\\old one,-Uninstall', '-RemoveOld,D:\\old one', 'start']);
 });
 
 test('uninstalling needs a confirmation and an explicit choice about the backup', async t => {
