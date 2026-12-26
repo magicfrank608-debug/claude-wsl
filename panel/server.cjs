@@ -144,13 +144,21 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex'), re
     }
     return Array.isArray(record) ? { ...known, installed: record } : { ...known, unfinished: record?.unfinished ?? null };
   }
+  // Setup.ps1 reads this again and leaves out folders that are gone.
+  function noteOldFolders(folders) {
+    const file = path.join(root, 'runtime', 'old-folders.json');
+    try { if (folders.length) fs.writeFileSync(file, JSON.stringify(folders)); else fs.rmSync(file, { force: true }); } catch {}
+    return folders;
+  }
   async function environment() {
     const [checks, distro] = await Promise.all([system.checks(root), system.distro()]);
     const { installed, unfinished, old = false } = await installation(distro);
-    let list = [];
-    try { list = JSON.parse(checks.out.slice(checks.out.indexOf('['))); } catch { list = [{ Name: '环境检查', Ok: false, Later: false, Detail: tail(checks) }]; }
+    let list = [], read = true;
+    try { list = JSON.parse(checks.out.slice(checks.out.indexOf('['))); } catch { read = false; list = [{ Name: '环境检查', Ok: false, Later: false, Detail: tail(checks) }]; }
     return {
-      oldCopy: list.find(c => c.Name === '旧版文件夹')?.Detail ?? null,
+      oldCopy: list.find(c => c.Name === '旧版设置')?.Detail ?? null,
+      oldFolders: read ? noteOldFolders(list.filter(c => c.Name === '旧版文件夹').map(c => c.Detail)) : [],
+      configured: fs.existsSync(path.join(config.paths(root).dir, 'exit.json')),
       checks: list.map(c => ({ name: c.Name, ok: c.Ok, later: c.Later, detail: c.Detail })),
       components: Object.entries(manifest()).map(([name, c]) => ({ name, label: c.label, about: c.about, requires: c.requires, offline: Boolean(c.offline) })),
       distro, installed, unfinished, old,
@@ -269,6 +277,22 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex'), re
       // The firewall now admits only the proxy of this folder.
       if (await system.distro() === 'running') await start(step);
     }),
+    // Only the copy in another folder. This version keeps working, and so does Linux unless linux is true.
+    'remove-old': async ({ confirm, folder, linux }) => {
+      if (confirm !== true || typeof linux !== 'boolean') throw new config.InputError('请先确认卸载旧版。');
+      const target = typeof folder === 'string' ? folder.trim().replace(/^"(.*)"$/, '$1') : '';
+      if (!/^[a-z]:[\\/]./i.test(target)) throw new config.InputError('请填写旧版文件夹的完整位置，例如 D:\\claude-wsl-main。');
+      const running = runJob('卸载旧版', async step => {
+        // Without a trailing backslash, which would escape the quote that follows it.
+        await runScript(onText => system.setup(root, ['-RemoveOld', target.replace(/[\\/]+$/, ''), ...(linux ? ['-Uninstall'] : [])], onText));
+        job.setup = false;
+        // The old proxy may have been the one in use.
+        if (!linux && fs.existsSync(path.join(config.paths(root).dir, 'exit.json')) && await system.distro() === 'running') await start(step);
+      }, { setup: true, log: [], percent: null });
+      running.catch(() => {});
+      await Promise.race([running, new Promise(resolve => setTimeout(resolve, 50))]);
+      return job;
+    },
     uninstall: async ({ confirm, backup }) => {
       if (confirm !== true || typeof backup !== 'boolean') throw new config.InputError('请先确认卸载。');
       const running = runJob('卸载', async (step, note) => {

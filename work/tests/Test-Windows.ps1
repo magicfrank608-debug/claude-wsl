@@ -1,4 +1,4 @@
-# Full test on a DISPOSABLE Windows machine with WSL 2: setup, panel, guard, imports and applications.
+﻿# Full test on a DISPOSABLE Windows machine with WSL 2: setup, panel, guard, imports and applications.
 # A second mihomo on this machine plays the fixed exit, so the expected address is its own public one.
 param(
     [Parameter(Mandatory)][string]$Image,
@@ -271,13 +271,32 @@ try {
         $owner = (Get-Process -Id (Get-NetTCPConnection -State Listen -LocalPort 17897).OwningProcess).Path
         Confirm-That ($owner -eq $newProxy) "its proxy replaced the old one: $owner"
 
-        Step 'uninstall'
+        Step 'remove only an old copy'
+        $older = Join-Path $scratch 'old folder'
+        Copy-Item -LiteralPath $copy -Destination $older -Recurse
+        [IO.File]::WriteAllText((Join-Path $older 'mine.txt'), 'mine')
+        & (Join-Path $copy 'outputs/Setup.ps1') -RemoveOld $older -Yes
+        Confirm-That ($LASTEXITCODE -eq 0 -and "$(Get-ChildItem -LiteralPath $older -Force -Name)" -eq 'mine.txt') 'the program is gone and other files stay'
+        & (Join-Path $copy 'outputs/Setup.ps1') -RemoveOld $root -Yes
+        Confirm-That ($LASTEXITCODE -eq 1 -and (Test-Path -LiteralPath (Join-Path $root 'runtime/proxy/exit.json'))) 'a clone is refused and kept'
+        & (Join-Path $copy 'outputs/Start-Claude-WSL.ps1') -Mode Init
+        Confirm-That ($LASTEXITCODE -eq 0) 'the version in use still opens the verified exit'
+        & (Join-Path $copy 'outputs/Assist.ps1') shortcut
+
+        Step 'uninstall the old version with its distribution'
+        $fresh = Join-Path $scratch 'fresh folder'
+        $null = New-Item -ItemType Directory -Path (Join-Path $fresh 'runtime')
+        foreach ($item in 'outputs', 'work', 'Claude-WSL.cmd') { Copy-Item -LiteralPath (Join-Path $root $item) -Destination $fresh -Recurse }
+        $found = (& (Join-Path $fresh 'outputs/Setup.ps1') -CheckOnly -Json | ConvertFrom-Json | ForEach-Object { $_ } | Where-Object Name -eq '旧版文件夹').Detail
+        Confirm-That ($found -contains $copy) "a new folder finds it: $found"
         & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/projects/keep.txt
-        & (Join-Path $copy 'outputs/Setup.ps1') -Uninstall -Yes
+        & (Join-Path $fresh 'outputs/Setup.ps1') -RemoveOld $copy -Uninstall -Yes
         Confirm-That ($LASTEXITCODE -eq 0) 'it ends without an error'
         Confirm-That (@(& wsl.exe --list --quiet | ForEach-Object { $_.Trim() }) -notcontains 'Claude-WSL') 'the distribution is gone'
         Confirm-That (!(Get-NetFirewallRule -Name Claude-WSL-Proxy -ErrorAction SilentlyContinue)) 'the firewall rule is gone'
-        Confirm-That (!(Test-Path -LiteralPath (Split-Path -Parent $newProxy))) 'the proxy and its settings are gone'
+        Confirm-That (!(Test-Path -LiteralPath $copy)) 'the old folder with the proxy and its settings is gone'
+        $target = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Claude-WSL.lnk')).TargetPath
+        Confirm-That ($target -eq (Join-Path $fresh 'Claude-WSL.cmd')) "the shortcut opens the new version: $target"
         $archive = (Get-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'Claude-WSL-Backup/pending.json') -Raw | ConvertFrom-Json).archive
         Confirm-That ((& tar.exe -tzf $archive) -contains 'projects/keep.txt') 'personal files are in the backup'
     }
