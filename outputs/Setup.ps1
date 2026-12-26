@@ -13,7 +13,7 @@ param(
     [switch]$Adopt,              # Take over the settings of a copy in another folder
     [switch]$Uninstall,          # Back up personal files, then remove everything
     [switch]$NoBackup,           # With -Uninstall: no backup
-    [string]$RemoveOld,          # Remove the copy in this other folder. With -Uninstall also the distribution
+    [string]$RemoveOld,          # Remove the copy in this other folder. With -Uninstall also the distribution, but not the settings here
     [switch]$CheckOnly,
     [switch]$Json                # With -CheckOnly: print the result for the control panel
 )
@@ -313,7 +313,7 @@ function Remove-Distribution([bool]$Complete, $Resume) {
     & $wsl --shutdown
 }
 # Leaves nothing behind except this folder, the backups and what the user made elsewhere.
-function Uninstall-Everything {
+function Uninstall-Everything([switch]$KeepSettings) {
     $exists = (Get-Distributions) -contains $name
     $archive = $null
     # A backup that was never restored holds the real files, so it stays the pending one.
@@ -337,15 +337,24 @@ function Uninstall-Everything {
         # WSL can leave the empty folder behind.
         if ((Test-Path -LiteralPath $InstallDirectory) -and !(Get-ChildItem -LiteralPath $InstallDirectory -Force)) { Remove-Item -LiteralPath $InstallDirectory }
     }
-    Write-Phase '删除代理程序和设置'
-    foreach ($process in @(Get-Process -Name mihomo -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq [IO.Path]::GetFullPath($proxyExe) })) {
-        Stop-Process -InputObject $process -Force
-        $null = $process.WaitForExit(5000)
+    if ($RemoveOld) {
+        # What the panel knows about the distribution. A new installation uses the settings again.
+        foreach ($item in $record, (Join-Path $root 'runtime/guest-version')) { if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item -Force } }
+        if ($KeepSettings) {
+            if ($archive) { Write-Host "个人文件的备份：$archive" }
+            return
+        }
+    } else {
+        Write-Phase '删除代理程序和设置'
+        foreach ($process in @(Get-Process -Name mihomo -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq [IO.Path]::GetFullPath($proxyExe) })) {
+            Stop-Process -InputObject $process -Force
+            $null = $process.WaitForExit(5000)
+        }
+        foreach ($item in $proxyDirectory, $record, (Join-Path $root 'runtime/guest-version'), $downloads) {
+            if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item -Recurse -Force }
+        }
+        if ((Get-ShortcutTarget) -eq (Join-Path $root 'Claude-WSL.cmd')) { Remove-Item -LiteralPath (Get-ShortcutPath) }
     }
-    foreach ($item in $proxyDirectory, $record, (Join-Path $root 'runtime/guest-version'), $downloads) {
-        if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item -Recurse -Force }
-    }
-    if ((Get-ShortcutTarget) -eq (Join-Path $root 'Claude-WSL.cmd')) { Remove-Item -LiteralPath (Get-ShortcutPath) }
     if (Get-NetFirewallRule -Name $firewallRule -ErrorAction SilentlyContinue) {
         Write-Phase '删除防火墙规则'
         Write-Host '请在弹出的窗口中允许管理员权限。'
@@ -354,7 +363,21 @@ function Uninstall-Everything {
     if ($archive) { Write-Host "个人文件的备份：$archive" }
 }
 # Everything that can refuse comes first, so that -Uninstall does not start before it.
+function Assert-PlainPath([string]$Path) {
+    # GetFullPath alone leaves junctions, symbolic links and short aliases intact.
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if ($Path.TrimEnd('\') -ne $item.FullName.TrimEnd('\') -or $Path -match '~[0-9]') {
+        throw "请使用完整的长路径：$Path"
+    }
+    while ($item) {
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "不能通过链接或联接点卸载：$Path" }
+        $item = if ($item -is [IO.DirectoryInfo]) { $item.Parent } else { $item.Directory }
+    }
+}
 function Assert-OldFolder([string]$Folder) {
+    Assert-PlainPath $Folder
+    Assert-PlainPath $root
+    if (![IO.Directory]::GetParent($Folder)) { throw '不能卸载磁盘根目录。' }
     if (!(Test-Path -LiteralPath $Folder -PathType Container) -or !(Test-ProgramFolder $Folder)) { throw '这个文件夹里没有 Claude-WSL，没有删除任何东西。请选择直接包含 Claude-WSL.cmd 或 Start-Claude-WSL.cmd 的那个文件夹。' }
     $inside = { param($Path, $Parent) ($Path.TrimEnd('\', '/') + '\').Replace('/', '\').StartsWith(($Parent.TrimEnd('\', '/') + '\').Replace('/', '\'), [StringComparison]::OrdinalIgnoreCase) }
     if ((& $inside $root $Folder) -and (& $inside $Folder $root)) { throw '这是正在使用的新版。要删除它，请点“卸载”。' }
@@ -374,37 +397,61 @@ function Stop-OldProxy([string]$Folder) {
         $null = $process.WaitForExit(5000)
     }
 }
-# The folder can also hold files of the user, for example when the archive was unpacked into Downloads.
-# So only known names go, and they go to the recycle bin. Passwords do not.
-function Get-OldItems([string]$Folder) {
-    $names = 'Claude-WSL.cmd', 'README.md', 'LICENSE', 'version.txt', '.gitattributes', '.gitignore', '.github', 'outputs', 'panel', 'runtime', 'work',
-        # Only in the first versions
-        '维护入口与清理说明.md', 'Admin-Terminal-WSL.cmd', 'Browser-Claude-WSL.cmd', 'Codex-CLI-WSL.cmd', 'Cursor-Claude-WSL.cmd', 'Desktop-Claude-WSL.cmd',
-        'Desktop-Codex-WSL.cmd', 'Desktop-Cursor-WSL.cmd', 'Devin-Claude-WSL.cmd', 'Files-Claude-WSL.cmd', 'Import-Files-to-WSL.cmd', 'Import-Folder-to-WSL.cmd',
-        'Input-Method-Settings.cmd', 'Login-Claude-WSL.cmd', 'Start-Claude-WSL.cmd', 'Start-ClaudeCode.cmd', 'Start-Local-Desktop.cmd', 'Start-Remote-Desktop.cmd',
-        'Start-T3-Claude-WSL.cmd', 'Status-Local-Desktop.cmd', 'Status-Remote-Desktop.cmd', 'Stop-Claude-WSL.cmd', 'Stop-Local-Desktop.cmd', 'Stop-Remote-Desktop.cmd',
-        'Trial-Desktop-Claude-WSL.cmd', 'Update-Apps-WSL.cmd', 'Update-Desktop-Claude-WSL.cmd', 'View-Codex-Claude-Conversation.cmd', 'WSL-Desktop.rdp'
-    $names | ForEach-Object { Join-Path $Folder $_ } | Where-Object { Test-Path -LiteralPath $_ }
+# Only the running copy supplies the list. Never trust a manifest in the target.
+function Get-RemovalPlan([string]$Folder) {
+    $files = @()
+    $dirs = @{}
+    $private = 'applied-config.json','approved-exit.pin','binding.json','cache.db','config.yaml','exit.json',
+        'launcher.lock','mihomo.exe','stderr.log','stdout.log','subscription.json','upstreams.json','node.json'
+    $names = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'program-files.list') -Encoding UTF8)
+    $names += 'Start-Claude-WSL.cmd','runtime/components.json','runtime/guest-version','runtime/old-folders.json','runtime/panel-jobs.json'
+    $proxy = Join-Path $Folder 'runtime\proxy'
+    if (Test-Path -LiteralPath $proxy -PathType Container) {
+        Assert-PlainPath $proxy
+        $names += @(Get-ChildItem -LiteralPath $proxy -Force -File | Where-Object {
+            $_.Name -in $private -or $_.Name -match '^subscription-[0-9a-f]{16}\.yaml$'
+        } | ForEach-Object { 'runtime/proxy/' + $_.Name })
+    }
+    foreach ($relative in $names) {
+        if ($relative -notmatch '^[a-z0-9_.+/-]+$' -or $relative.StartsWith('/') -or $relative.Split('/') -contains '..') { throw '程序文件清单无效。' }
+        $path = Join-Path $Folder ($relative.Replace('/', '\'))
+        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        Assert-PlainPath $path
+        # Common top-level names can belong to an unrelated project.
+        if ($relative -in 'README.md','LICENSE','.gitignore','.gitattributes','.github/workflows/test.yml') {
+            $ours = Join-Path $root $relative
+            if (!(Test-Path -LiteralPath $ours -PathType Leaf) -or (Get-FileHash -LiteralPath $ours).Hash -ne (Get-FileHash -LiteralPath $path).Hash) { continue }
+        }
+        $files += [pscustomobject]@{ Path=$path; Private=$relative.StartsWith('runtime/proxy/') }
+        for ($dir = [IO.Path]::GetDirectoryName($path); $dir -and $dir -ne $Folder; $dir = [IO.Path]::GetDirectoryName($dir)) {
+            $dirs[$dir] = $true
+        }
+    }
+    [pscustomobject]@{ Files=$files; Directories=@($dirs.Keys | Sort-Object Length -Descending) }
 }
-# A folder in use cannot be renamed. Better to notice that before anything is gone.
-function Assert-OldFolderUnused([string]$Folder) {
+function Assert-OldFolderUnused([string]$Folder, $Plan) {
     Stop-OldProxy $Folder
-    foreach ($item in Get-OldItems $Folder | Where-Object { Test-Path -LiteralPath $_ -PathType Container }) {
-        try { [IO.Directory]::Move($item, "$item.removing"); [IO.Directory]::Move("$item.removing", $item) }
-        catch { throw '旧版还在使用中，没有删除任何东西。请关掉旧版的黑色窗口和打开着的旧版文件，再试一次。' }
+    foreach ($file in $Plan.Files) {
+        try { [IO.File]::Open($file.Path, 'Open', 'Read', 'None').Dispose() }
+        catch { throw '旧版文件正在使用，请关掉旧版后再试。' }
     }
 }
-function Remove-OldFolder([string]$Folder) {
+function Remove-OldFolder([string]$Folder, $Plan) {
     Write-Phase '删除旧版文件夹'
-    $private = Join-Path $Folder 'runtime/proxy'
-    if (Test-Path -LiteralPath $private) { Remove-Item -LiteralPath $private -Recurse -Force }
     Add-Type -AssemblyName Microsoft.VisualBasic
-    foreach ($item in @(Get-OldItems $Folder)) {
-        if (Test-Path -LiteralPath $item -PathType Container) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($item, 'OnlyErrorDialogs', 'SendToRecycleBin') }
-        else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($item, 'OnlyErrorDialogs', 'SendToRecycleBin') }
+    foreach ($file in $Plan.Files) {
+        Assert-PlainPath $file.Path
+        if ($file.Private) { [IO.File]::Delete($file.Path) }
+        else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($file.Path, 'OnlyErrorDialogs', 'SendToRecycleBin') }
     }
-    if (Get-ChildItem -LiteralPath $Folder -Force | Select-Object -First 1) { Write-Host "文件夹里还有其他文件，所以保留了 $Folder。" }
-    else { try { Remove-Item -LiteralPath $Folder } catch { Write-Host "旧版已删除，只剩一个空文件夹：$Folder" } }
+    # Non-recursive deletion also protects files created after the preflight.
+    foreach ($dir in ($Plan.Directories + @($Folder))) {
+        Assert-PlainPath $dir
+        if (!(Get-ChildItem -LiteralPath $dir -Force | Select-Object -First 1)) {
+            try { [IO.Directory]::Delete($dir, $false) } catch { Write-Host "保留了 $dir" }
+        }
+    }
+    if (Test-Path -LiteralPath $Folder) { Write-Host "旧版中还有其他文件，已保留在 $Folder。" }
     # The icon on the desktop now opens this version.
     if ((Get-ShortcutTarget) -eq (Join-Path $Folder 'Claude-WSL.cmd')) { & (Join-Path $PSScriptRoot 'Assist.ps1') shortcut }
 }
@@ -490,12 +537,13 @@ try {
     if ($Adopt) { Copy-OldSettings; exit 0 }
     if ($RemoveOld) {
         $RemoveOld = [IO.Path]::GetFullPath($RemoveOld)
+        if ($RemoveOld.Length -gt 3) { $RemoveOld = $RemoveOld.TrimEnd('\') }
         Assert-OldFolder $RemoveOld
-        # The new version uses the distribution as soon as it has settings of its own.
-        if ($Uninstall -and (Test-Path -LiteralPath (Join-Path $proxyDirectory 'exit.json'))) { throw '新版正在使用 Linux 环境，所以没有删除。' }
-        Assert-OldFolderUnused $RemoveOld
-        if ($Uninstall) { Uninstall-Everything }
-        Remove-OldFolder $RemoveOld
+        $plan = Get-RemovalPlan $RemoveOld
+        Assert-OldFolderUnused $RemoveOld $plan
+        # Both versions share the one distribution. The settings of this version stay.
+        if ($Uninstall) { Uninstall-Everything -KeepSettings:(Test-Path -LiteralPath (Join-Path $proxyDirectory 'exit.json')) }
+        Remove-OldFolder $RemoveOld $plan
         exit 0
     }
     if ($Uninstall) { Uninstall-Everything; exit 0 }

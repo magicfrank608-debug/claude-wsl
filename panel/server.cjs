@@ -277,17 +277,18 @@ function createPanel({ root, system, token = randomBytes(24).toString('hex'), re
       // The firewall now admits only the proxy of this folder.
       if (await system.distro() === 'running') await start(step);
     }),
-    // Only the copy in another folder. This version keeps working, and so does Linux unless linux is true.
-    'remove-old': async ({ confirm, folder, linux }) => {
-      if (confirm !== true || typeof linux !== 'boolean') throw new config.InputError('请先确认卸载旧版。');
+    // Only the copy in another folder. Both versions share one Linux, so it stays unless linux is true.
+    'remove-old': async ({ confirm, folder, linux, backup }) => {
+      if (confirm !== true || typeof linux !== 'boolean' || (linux && typeof backup !== 'boolean')) throw new config.InputError('请先确认卸载旧版。');
       const target = typeof folder === 'string' ? folder.trim().replace(/^"(.*)"$/, '$1') : '';
       if (!/^[a-z]:[\\/]./i.test(target)) throw new config.InputError('请填写旧版文件夹的完整位置，例如 D:\\claude-wsl-main。');
-      const running = runJob('卸载旧版', async step => {
+      const running = runJob('卸载旧版', async (step, note) => {
         // Without a trailing backslash, which would escape the quote that follows it.
-        await runScript(onText => system.setup(root, ['-RemoveOld', target.replace(/[\\/]+$/, ''), ...(linux ? ['-Uninstall'] : [])], onText));
+        await runScript(onText => system.setup(root, ['-RemoveOld', target.replace(/[\\/]+$/, ''), ...(linux ? ['-Uninstall'] : []), ...(linux && !backup ? ['-NoBackup'] : [])], onText));
         job.setup = false;
+        if (linux) return note('Linux 环境已删除', '要继续用新版，请核对固定 IP，再点“安装”。');
         // The old proxy may have been the one in use.
-        if (!linux && fs.existsSync(path.join(config.paths(root).dir, 'exit.json')) && await system.distro() === 'running') await start(step);
+        if (fs.existsSync(path.join(config.paths(root).dir, 'exit.json')) && await system.distro() === 'running') await start(step);
       }, { setup: true, log: [], percent: null });
       running.catch(() => {});
       await Promise.race([running, new Promise(resolve => setTimeout(resolve, 50))]);

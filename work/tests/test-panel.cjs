@@ -226,14 +226,17 @@ test('an old copy is removed on its own, and Linux only when asked', async t => 
   assert.ok(!fs.existsSync(noted));
 
   const good = { confirm: true, folder: ' "D:\\old one\\" ', linux: false };
-  for (const change of [{ confirm: false }, { linux: undefined }, { folder: '' }, { folder: 'old' }, { folder: '-Uninstall' }, { folder: 'D:\\' }, { folder: 5 }])
+  for (const change of [{ confirm: false }, { linux: undefined }, { linux: true }, { folder: '' }, { folder: 'old' }, { folder: '-Uninstall' }, { folder: 'D:\\' }, { folder: 5 }])
     assert.equal((await f.request('/api/remove-old', { ...good, ...change })).status, 400, JSON.stringify(change));
   assert.deepEqual(f.calls, []);
   await f.request('/api/remove-old', good); await settled(f);
-  await f.request('/api/remove-old', { ...good, linux: true }); await settled(f);
+  await f.request('/api/remove-old', { ...good, linux: true, backup: true }); await settled(f);
+  await f.request('/api/remove-old', { ...good, linux: true, backup: false }); await settled(f);
   fs.writeFileSync(path.join(f.dir, 'exit.json'), '{}');
   await f.request('/api/remove-old', good); await settled(f);
-  assert.deepEqual(f.calls, ['-RemoveOld,D:\\old one', '-RemoveOld,D:\\old one,-Uninstall', '-RemoveOld,D:\\old one', 'start']);
+  await f.request('/api/remove-old', { ...good, linux: true, backup: true }); await settled(f);
+  const only = '-RemoveOld,D:\\old one', all = `${only},-Uninstall`;
+  assert.deepEqual(f.calls, [only, all, `${all},-NoBackup`, only, 'start', all], 'nothing starts after Linux is gone');
 });
 
 test('uninstalling needs a confirmation and an explicit choice about the backup', async t => {
@@ -484,4 +487,25 @@ test('the download proxy uses the system proxy, then the node, and spares the fi
   await f.request('/api/apply', { ...input(), nodes: [] });
   ({ config } = make());
   assert.deepEqual([last(config), config.proxies.length], [['Pinned exit'], 1]);
+});
+
+test('removing an old copy requires a choice when multiple folders exist', () => {
+  const html = fs.readFileSync(path.join(project, 'panel/index.html'), 'utf8');
+  const controls = {};
+  const $ = id => controls[id] ??= { replaceChildren() {}, showModal() {} };
+  const env = { oldFolders: ['D:/one', 'D:/two'] };
+  const source = html.slice(html.indexOf("$('drop').onclick ="), html.indexOf("$('dropNo').onclick ="));
+  require('node:vm').runInNewContext(source, { $, env, Option: class {} });
+  $('drop').onclick();
+  assert.equal($('dropFolder').value, '');
+  assert.equal($('dropYes').disabled, true);
+  $('dropFolder').value = env.oldFolders[1];
+  $('dropFolder').oninput();
+  assert.equal($('dropYes').disabled, false);
+  $('dropLinux').checked = true;
+  $('dropLinux').onchange();
+  assert.equal($('dropYes').disabled, true);
+  env.oldFolders.pop();
+  $('drop').onclick();
+  assert.equal($('dropFolder').value, env.oldFolders[0]);
 });
