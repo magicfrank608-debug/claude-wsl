@@ -274,9 +274,18 @@ try {
         Step 'remove only an old copy'
         $older = Join-Path $scratch 'old folder'
         Copy-Item -LiteralPath $copy -Destination $older -Recurse
-        [IO.File]::WriteAllText((Join-Path $older 'mine.txt'), 'mine')
+        $aliasPath = Join-Path $scratch 'linked copy'
+        $null = New-Item -ItemType Junction -Path $aliasPath -Target $older
+        & (Join-Path $copy 'outputs/Setup.ps1') -RemoveOld $aliasPath -Yes
+        Confirm-That ($LASTEXITCODE -eq 1 -and (Test-Path -LiteralPath (Join-Path $older 'Claude-WSL.cmd'))) 'a junction is refused'
+        [IO.Directory]::Delete($aliasPath, $false)
+        $personalFiles = 'mine.txt','README.md','work/mine.txt','outputs/mine.txt','panel/mine.txt','runtime/mine.txt','runtime/proxy/mine.txt'
+        foreach ($relative in $personalFiles) { [IO.File]::WriteAllText((Join-Path $older $relative), 'mine') }
         & (Join-Path $copy 'outputs/Setup.ps1') -RemoveOld $older -Yes
-        Confirm-That ($LASTEXITCODE -eq 0 -and "$(Get-ChildItem -LiteralPath $older -Force -Name)" -eq 'mine.txt') 'the program is gone and other files stay'
+        Confirm-That ($LASTEXITCODE -eq 0 -and !(Test-Path -LiteralPath (Join-Path $older 'Claude-WSL.cmd')) -and !(Test-Path -LiteralPath (Join-Path $older 'runtime/proxy/exit.json'))) 'only the old program and proxy settings are removed'
+        foreach ($relative in $personalFiles) {
+            Confirm-That ([IO.File]::ReadAllText((Join-Path $older $relative)) -eq 'mine') "personal file kept: $relative"
+        }
         & (Join-Path $copy 'outputs/Setup.ps1') -RemoveOld $root -Yes
         Confirm-That ($LASTEXITCODE -eq 1 -and (Test-Path -LiteralPath (Join-Path $root 'runtime/proxy/exit.json'))) 'a clone is refused and kept'
         & (Join-Path $copy 'outputs/Start-Claude-WSL.ps1') -Mode Init
@@ -302,11 +311,14 @@ try {
         $fresh = Join-Path $scratch 'fresh folder'
         $null = New-Item -ItemType Directory -Path (Join-Path $fresh 'runtime')
         foreach ($item in 'outputs', 'work', 'Claude-WSL.cmd') { Copy-Item -LiteralPath (Join-Path $root $item) -Destination $fresh -Recurse }
+        $sentinel = Join-Path $fresh 'runtime/proxy/mine.txt'
+        $null = New-Item -ItemType File -Path $sentinel -Force
         $found = (& (Join-Path $fresh 'outputs/Setup.ps1') -CheckOnly -Json | ConvertFrom-Json | ForEach-Object { $_ } | Where-Object Name -eq '旧版文件夹').Detail
         Confirm-That ($found -contains $copy) "a new folder finds it: $found"
         & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/projects/keep.txt
         & (Join-Path $fresh 'outputs/Setup.ps1') -RemoveOld $copy -Uninstall -Yes
         Confirm-That ($LASTEXITCODE -eq 0) 'it ends without an error'
+        Confirm-That (Test-Path -LiteralPath $sentinel) 'the new folder stays intact even before configuration'
         Confirm-That (@(& wsl.exe --list --quiet | ForEach-Object { $_.Trim() }) -notcontains 'Claude-WSL') 'the distribution is gone'
         Confirm-That (!(Get-NetFirewallRule -Name Claude-WSL-Proxy -ErrorAction SilentlyContinue)) 'the firewall rule is gone'
         Confirm-That (!(Test-Path -LiteralPath $copy)) 'the old folder with the proxy and its settings is gone'

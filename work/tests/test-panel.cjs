@@ -488,3 +488,24 @@ test('the download proxy uses the system proxy, then the node, and spares the fi
   ({ config } = make());
   assert.deepEqual([last(config), config.proxies.length], [['Pinned exit'], 1]);
 });
+
+test('removing an old copy requires a choice when multiple folders exist', () => {
+  const html = fs.readFileSync(path.join(project, 'panel/index.html'), 'utf8');
+  const controls = {};
+  const $ = id => controls[id] ??= { replaceChildren() {}, showModal() {} };
+  const env = { oldFolders: ['D:/one', 'D:/two'] };
+  const source = html.slice(html.indexOf("$('drop').onclick ="), html.indexOf("$('dropNo').onclick ="));
+  require('node:vm').runInNewContext(source, { $, env, Option: class {} });
+  $('drop').onclick();
+  assert.equal($('dropFolder').value, '');
+  assert.equal($('dropYes').disabled, true);
+  $('dropFolder').value = env.oldFolders[1];
+  $('dropFolder').oninput();
+  assert.equal($('dropYes').disabled, false);
+  $('dropLinux').checked = true;
+  $('dropLinux').onchange();
+  assert.equal($('dropYes').disabled, true);
+  env.oldFolders.pop();
+  $('drop').onclick();
+  assert.equal($('dropFolder').value, env.oldFolders[0]);
+});
