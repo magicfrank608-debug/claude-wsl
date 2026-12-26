@@ -283,6 +283,21 @@ try {
         Confirm-That ($LASTEXITCODE -eq 0) 'the version in use still opens the verified exit'
         & (Join-Path $copy 'outputs/Assist.ps1') shortcut
 
+        Step 'remove an old copy with the distribution that this version uses too'
+        $older = Join-Path $scratch 'old folder 2'
+        Copy-Item -LiteralPath $copy -Destination $older -Recurse
+        & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/cp /etc/hostname /home/claude/projects/shared.txt
+        & (Join-Path $copy 'outputs/Setup.ps1') -RemoveOld $older -Uninstall -Yes
+        Confirm-That ($LASTEXITCODE -eq 0 -and !(Test-Path -LiteralPath $older)) 'the old copy is gone'
+        Confirm-That (@(& wsl.exe --list --quiet | ForEach-Object { $_.Trim() }) -notcontains 'Claude-WSL') 'the distribution is gone too'
+        Confirm-That ((Test-Path -LiteralPath (Join-Path $copy 'runtime/proxy/exit.json')) -and !(Test-Path -LiteralPath (Join-Path $copy 'runtime/components.json'))) 'the settings of this version stay'
+        & (Join-Path $copy 'outputs/Setup.ps1') -Yes -Components core -ExpectedIp $public -Image $Image -Mihomo $Mihomo
+        Confirm-That ($LASTEXITCODE -eq 0) 'it can be installed again'
+        & wsl.exe -d Claude-WSL -u claude --exec /usr/bin/test -s /home/claude/projects/shared.txt
+        Confirm-That ($LASTEXITCODE -eq 0) 'with the personal files'
+        & (Join-Path $copy 'outputs/Start-Claude-WSL.ps1') -Mode Init
+        Confirm-That ($LASTEXITCODE -eq 0) 'and with its verified exit'
+
         Step 'uninstall the old version with its distribution'
         $fresh = Join-Path $scratch 'fresh folder'
         $null = New-Item -ItemType Directory -Path (Join-Path $fresh 'runtime')

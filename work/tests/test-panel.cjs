@@ -226,14 +226,17 @@ test('an old copy is removed on its own, and Linux only when asked', async t => 
   assert.ok(!fs.existsSync(noted));
 
   const good = { confirm: true, folder: ' "D:\\old one\\" ', linux: false };
-  for (const change of [{ confirm: false }, { linux: undefined }, { folder: '' }, { folder: 'old' }, { folder: '-Uninstall' }, { folder: 'D:\\' }, { folder: 5 }])
+  for (const change of [{ confirm: false }, { linux: undefined }, { linux: true }, { folder: '' }, { folder: 'old' }, { folder: '-Uninstall' }, { folder: 'D:\\' }, { folder: 5 }])
     assert.equal((await f.request('/api/remove-old', { ...good, ...change })).status, 400, JSON.stringify(change));
   assert.deepEqual(f.calls, []);
   await f.request('/api/remove-old', good); await settled(f);
-  await f.request('/api/remove-old', { ...good, linux: true }); await settled(f);
+  await f.request('/api/remove-old', { ...good, linux: true, backup: true }); await settled(f);
+  await f.request('/api/remove-old', { ...good, linux: true, backup: false }); await settled(f);
   fs.writeFileSync(path.join(f.dir, 'exit.json'), '{}');
   await f.request('/api/remove-old', good); await settled(f);
-  assert.deepEqual(f.calls, ['-RemoveOld,D:\\old one', '-RemoveOld,D:\\old one,-Uninstall', '-RemoveOld,D:\\old one', 'start']);
+  await f.request('/api/remove-old', { ...good, linux: true, backup: true }); await settled(f);
+  const only = '-RemoveOld,D:\\old one', all = `${only},-Uninstall`;
+  assert.deepEqual(f.calls, [only, all, `${all},-NoBackup`, only, 'start', all], 'nothing starts after Linux is gone');
 });
 
 test('uninstalling needs a confirmation and an explicit choice about the backup', async t => {
