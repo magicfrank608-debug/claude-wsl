@@ -6,5 +6,9 @@
     "https_proxy": "http://127.0.0.1:3128",
     "NO_PROXY": "localhost,127.0.0.1",
     "no_proxy": "localhost,127.0.0.1"
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "/usr/local/bin/claude-egress-line"
   }
 }

@@ -1,0 +1,40 @@
+#!/bin/bash
+# Update what is installed: Ubuntu packages including security fixes, Node.js and the applications.
+set -uo pipefail
+[[ "$EUID" == 0 && "$(readlink /proc/self/ns/net)" == "$(cat /run/claude-workspace/netns-id)" ]] ||
+    { printf 'Use .\\Claude-WSL update.\n' >&2; exit 1; }
+if pgrep -x claude-desktop >/dev/null || pgrep -x ChatGPT >/dev/null; then
+    printf '请先保存工作，关闭 Linux 里的 Claude Desktop 和 ChatGPT，再重新运行。\n' >&2
+    exit 3
+fi
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
+versions() {
+    dpkg-query -W -f='${Package} ${Version}\n'
+    if [[ -x /opt/node/bin/node ]]; then printf 'Node.js %s\n' "$(/opt/node/bin/node --version)"; fi
+    if [[ -x /opt/firefox/firefox ]]; then printf 'Firefox %s\n' "$(/opt/firefox/firefox --version | awk '{print $NF}')"; fi
+}
+installed() { [[ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null)" == installed ]]; }
+before=$(versions)
+failed=()
+# Files that this project manages keep their contents.
+options=(-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+if apt-get -o APT::Update::Error-Mode=any update; then
+    apt-get "${options[@]}" --with-new-pkgs upgrade || failed+=('Ubuntu')
+    # Held on purpose, so that they only change here.
+    for package in chatgpt claude-desktop; do
+        installed "$package" || continue
+        held=$(apt-mark showhold "$package")
+        apt-get "${options[@]}" --only-upgrade --allow-change-held-packages install "$package" || failed+=("$package")
+        if [[ -n "$held" ]]; then apt-mark hold "$package" >/dev/null; fi
+    done
+else
+    failed+=('apt')
+fi
+if [[ -x /opt/node/bin/node ]]; then /usr/local/sbin/claude-install-tools node --update || failed+=('Node.js'); fi
+if [[ -x /opt/firefox/firefox ]]; then /usr/local/sbin/claude-install-tools firefox --update || failed+=('Firefox'); fi
+
+changes=$(join <(sort -k1,1 <<<"$before") <(versions | sort -k1,1) | awk '$2 != $3 {printf "  %s  %s -> %s\n", $1, $2, $3}')
+printf '\n%s\n' "${changes:+已更新：
+$changes}"
+[[ -n "$changes" ]] || printf '没有可更新的内容。\n'
+if ((${#failed[@]})); then printf '没有更新成功：%s\n' "${failed[*]}" >&2; exit 1; fi

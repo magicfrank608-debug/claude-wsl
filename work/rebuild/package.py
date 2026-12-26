@@ -13,7 +13,7 @@ HERE = rebuild.HERE
 INDEX = 'release-sha256.json'
 SCRIPTS = (
     'README.md', 'rebuild.py', 'package.py',
-    'guest/README.md', 'guest/deploy.py', 'guest/files.json', 'guest/Verify-Live.py',
+    'guest/README.md', 'guest/deploy.py', 'guest/files.json', 'guest/components.json', 'guest/Verify-Live.py',
     'base/README.md', 'base/base-lock.json', 'base/Install-Base.ps1', 'base/install-base.py',
     'base/transfer-base.py', 'base/Prepare-Base.py', 'base/pack-tools.py',
 )

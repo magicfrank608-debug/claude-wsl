@@ -1,8 +1,8 @@
 # Linux 部署源
 
-`files.json` 记录每个安装目标的源文件、属主、组和权限。源文件的完整性由 Git 保证，离线发布包由 `release-sha256.json` 保证。源文件在 `work/linux`。三个原本内嵌公网出口地址的脚本使用同一个占位符，生成目标文件时才填入站点配置。
+`files.json` 记录每个安装目标所属的组件、源文件、属主、组和权限。`components.json` 记录每个组件的用途、依赖和 Ubuntu 软件包。普通安装请用根目录的 `.\Claude-WSL setup`，它会调用这里的 `deploy.py`。源文件的完整性由 Git 保证，离线发布包由 `release-sha256.json` 保证。源文件在 `work/linux`。预期的公网出口地址只保存在 `/etc/claude-workspace/expected-egress-ip`，用 `claude-egress-guard set-exit` 修改。
 
-在 Windows 工作区执行只读对照。它从 stdin 传输经过哈希检查的清单与内容，在发行版内核对文件、符号链接和身份。系统不会为这次检查创建临时文件。Claude Code 在使用中会调整每模型偏好；当前实例若仅这一项不同，工具会明确报告。对新安装执行 verify 时始终要求文件完整一致。
+在 Windows 工作区执行只读对照。它从 stdin 传输清单与内容，在发行版内核对文件、符号链接和身份。系统不会为这次检查创建临时文件。Claude Code 在使用中会调整每模型偏好；当前实例若仅这一项不同，工具会明确报告。对新安装执行 verify 时，系统文件须完整一致，主目录里用户改过的文件只计数。
 
 ```powershell
 python work/rebuild/guest/Verify-Live.py --distro Claude-WSL
@@ -20,7 +20,7 @@ python3 work/rebuild/guest/deploy.py verify --rehearsal
 在单独的生产主机上，先准备 mode 0600、属主 root 的文件，正文仅一行预期公网 IPv4。通过既有私密通道提供真实值。安装后可用以下命令重新核对。
 
 ```sh
-python3 work/rebuild/guest/deploy.py install --expected-ip-file /root/site/expected-egress-ip
+python3 work/rebuild/guest/deploy.py install --expected-ip-file /root/site/expected-egress-ip --with desktop,ssh
 python3 work/rebuild/guest/deploy.py verify
 ```
 

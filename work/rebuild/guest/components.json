@@ -1,0 +1,143 @@
+{
+  "core": {
+    "label": "基础环境",
+    "about": "Claude Code 和固定 IP 保护。必须安装。",
+    "requires": [],
+    "packages": [
+      "bzip2",
+      "ca-certificates",
+      "curl",
+      "dnscrypt-proxy",
+      "file",
+      "gh",
+      "git",
+      "gpg",
+      "iproute2",
+      "jq",
+      "nftables",
+      "openssh-client",
+      "procps",
+      "python3-venv",
+      "socat",
+      "tmux",
+      "xz-utils"
+    ]
+  },
+  "gui": {
+    "label": "图形界面",
+    "about": "Claude Desktop、Firefox 浏览器、文件管理器和中文输入法。推荐安装。",
+    "requires": [
+      "core"
+    ],
+    "packages": [
+      "dbus-x11",
+      "desktop-file-utils",
+      "evince",
+      "fcitx5",
+      "fcitx5-config-qt",
+      "fcitx5-frontend-gtk3",
+      "fcitx5-pinyin",
+      "ffmpeg",
+      "fonts-noto-cjk",
+      "fonts-noto-color-emoji",
+      "fonts-noto-core",
+      "gnome-keyring",
+      "libasound2t64",
+      "libavcodec-extra60",
+      "libdbus-glib-1-2",
+      "libgtk-3-0t64",
+      "libnss3",
+      "libxss1",
+      "libxt6t64",
+      "libxtst6",
+      "mousepad",
+      "mpv",
+      "ristretto",
+      "seahorse",
+      "thunar",
+      "xdg-desktop-portal-gtk",
+      "xdg-utils"
+    ]
+  },
+  "desktop": {
+    "label": "Xfce 桌面",
+    "about": "完整的 Linux 桌面，也可以从其他电脑远程连接。",
+    "requires": [
+      "gui"
+    ],
+    "packages": [
+      "gir1.2-gdkpixbuf-2.0",
+      "gir1.2-gtk-3.0",
+      "openssl",
+      "python3-gi",
+      "tigervnc-standalone-server",
+      "xauth",
+      "xfce4-appfinder",
+      "xfce4-panel",
+      "xfce4-screenshooter",
+      "xfce4-session",
+      "xfce4-settings",
+      "xfce4-terminal",
+      "xfdesktop4",
+      "xfwm4",
+      "xrdp",
+      "xserver-xephyr"
+    ]
+  },
+  "ssh": {
+    "label": "SSH 接入",
+    "about": "让 Windows 上的 Cursor 连接进来写代码。",
+    "requires": [
+      "core"
+    ],
+    "packages": [
+      "openssh-server"
+    ]
+  },
+  "apps": {
+    "label": "更多应用",
+    "about": "Cursor、Codex、ChatGPT、Devin 和 Chrome 的专用入口。应用本身需要另外安装。",
+    "requires": [
+      "desktop"
+    ],
+    "packages": [
+      "freerdp2-x11",
+      "signify-openbsd",
+      "wmctrl",
+      "x11-utils",
+      "xdotool",
+      "xvfb"
+    ]
+  },
+  "devtools": {
+    "label": "编译工具",
+    "about": "C/C++ 编译器、make 和 pip。安装部分 npm 或 Python 包时需要。",
+    "requires": [
+      "core"
+    ],
+    "packages": [
+      "build-essential",
+      "python3-pip"
+    ]
+  },
+  "android": {
+    "label": "安卓接入",
+    "about": "让安卓模拟器或手机使用同一个固定 IP。",
+    "requires": [
+      "core"
+    ],
+    "packages": [
+      "redsocks",
+      "wireguard-tools"
+    ]
+  },
+  "devdata": {
+    "label": "开发数据库",
+    "about": "用户态 MySQL、Redis 和 MinIO 的启动脚本。程序文件只包含在离线发布包中。",
+    "requires": [
+      "core"
+    ],
+    "packages": [],
+    "offline": true
+  }
+}

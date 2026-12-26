@@ -1,0 +1,154 @@
+name: test
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+# A newer push to a branch replaces the run of the older one.
+concurrency:
+  group: test-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  select:
+    # Branches run what changed since their last successful run; see work/tests/select-tests.py.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      guest: ${{ steps.select.outputs.guest }}
+      resume: ${{ steps.select.outputs.resume }}
+      windows: ${{ steps.select.outputs.windows }}
+      wsl: ${{ steps.select.outputs.wsl }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          files=(full)
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" != refs/heads/main && "$MESSAGE" != *'[full]'* ]]; then
+            # Not the previous push: its run may have failed or been replaced.
+            base=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs" -f branch="$GITHUB_REF_NAME" \
+              -f event=push -f status=success -f per_page=1 --jq '.workflow_runs[0].head_sha // empty')
+            [[ "$base" ]] && git merge-base --is-ancestor "$base" HEAD || base=$(git merge-base origin/main HEAD)
+            echo "Changes since $base"
+            mapfile -t files < <(git -c core.quotePath=false diff --name-only --no-renames "$base" HEAD)
+          fi
+          python3 work/tests/select-tests.py "${files[@]}" | tee -a "$GITHUB_OUTPUT"
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: node --test work/tests/test-panel.cjs
+      - run: python3 work/tests/test-import.py
+      - run: pwsh -NoProfile -File work/tests/Test-Diagnose.ps1
+      - name: Routes through policy groups and chained nodes with the real mihomo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo MetaCubeX/mihomo --pattern 'mihomo-linux-amd64-compatible-v*.gz' --dir "$RUNNER_TEMP"
+          gunzip -c "$RUNNER_TEMP"/mihomo-linux-*.gz > "$RUNNER_TEMP/mihomo" && chmod +x "$RUNNER_TEMP/mihomo"
+          node work/tests/test-mihomo.cjs "$RUNNER_TEMP/mihomo"
+      - run: python3 -B work/rebuild/guest/deploy.py check-sources
+  guest:
+    needs: select
+    if: needs.select.outputs.guest == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [guard, tools]
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker run --rm --privileged -v "$PWD:/src:ro" ubuntu:24.04 bash /src/work/tests/guest-e2e.sh ${{ matrix.part }}
+  resume:
+    needs: select
+    if: needs.select.outputs.resume == 'true'
+    # Interrupted installations, with the Ubuntu WSL image in Docker instead of WSL.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          base=https://releases.ubuntu.com/noble/
+          name=$(curl -fsS "${base}SHA256SUMS" | grep -oE 'ubuntu-24\.04[0-9.]*-wsl-amd64\.wsl' | tail -1)
+          curl -fsS -o "$RUNNER_TEMP/ubuntu.wsl" "$base$name"
+          work/tests/setup-resume.sh "$RUNNER_TEMP/ubuntu.wsl"
+  windows:
+    needs: select
+    if: needs.select.outputs.windows == 'true'
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v5
+      - name: Proxy lifecycle in Windows PowerShell 5.1
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-ProxyRestart.ps1
+      - name: Every script parses in Windows PowerShell 5.1
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Syntax.ps1
+      - name: Downloads through the system proxy
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Download.ps1 -ChangeSystemProxy
+      - name: Diagnostic report without secrets
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Diagnose.ps1
+      - name: Update of the program itself
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Update.ps1 ${{ github.repository }} ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Command wrapper
+        shell: cmd
+        run: call Claude-WSL.cmd help
+  wsl:
+    # The whole product on a real Windows with WSL 2. Test-Windows.ps1 describes the cases.
+    needs: select
+    if: needs.select.outputs.wsl != '[]'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        case: ${{ fromJSON(needs.select.outputs.wsl) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        if: matrix.case == 'update' || matrix.case == 'replace'
+        with:
+          repository: ya-hu666/claude-wsl
+          ref: 74529c97344c90125c3c8c53e6b2e7aa6d5a2ad2
+          path: old
+      - name: Installation of the first public version
+        # Installing it takes minutes and always gives the same result.
+        if: matrix.case == 'update' || matrix.case == 'replace'
+        uses: actions/cache@v5
+        with:
+          path: old-installation.tar
+          key: old-installation-74529c97344c90125c3c8c53e6b2e7aa6d5a2ad2-1
+      - name: Download Ubuntu and mihomo
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          wsl --version
+          $base = 'https://releases.ubuntu.com/noble/'
+          $name = [regex]::Matches((Invoke-WebRequest $base).Content, 'ubuntu-24\.04[0-9.]*-wsl-amd64\.wsl').Value | Sort-Object -Unique | Select-Object -Last 1
+          curl.exe --fail --location --silent --show-error -o "$env:RUNNER_TEMP\ubuntu.wsl" ($base + $name)
+          gh release download --repo MetaCubeX/mihomo --pattern 'mihomo-windows-amd64-compatible-v*.zip' --dir $env:RUNNER_TEMP
+          Expand-Archive "$env:RUNNER_TEMP\mihomo-windows-*.zip" "$env:RUNNER_TEMP\mihomo"
+          Move-Item "$env:RUNNER_TEMP\mihomo\*.exe" "$env:RUNNER_TEMP\mihomo.exe"
+      - name: Set up, connect, import, install and run in Windows PowerShell 5.1
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File work\tests\Test-Windows.ps1 -Image "%RUNNER_TEMP%\ubuntu.wsl" -Mihomo "%RUNNER_TEMP%\mihomo.exe" -Case ${{ matrix.case }} -OldSource old -OldImage "%CD%\old-installation.tar"
+      - name: Diagnostics
+        if: failure()
+        shell: pwsh
+        run: |
+          wsl --list --verbose
+          Get-Content "$env:TEMP\claude-wsl-test\exit.log", "$env:TEMP\claude-wsl-test\node.log" -ErrorAction SilentlyContinue | Select-Object -Last 15
+          Get-NetFirewallRule -Name Claude-WSL-Proxy | Format-List Enabled, Action, Profile, PolicyStoreSource
+          Get-NetTCPConnection -State Listen -LocalPort 17897, 11080 | Format-Table
+          wsl -d Claude-WSL -u root --exec ip -j route
+          Get-Content runtime/proxy/stderr.log, runtime/proxy/stdout.log -ErrorAction SilentlyContinue | Select-Object -Last 40
+          wsl -d Claude-WSL -u root --exec /usr/local/sbin/claude-egress-guard status
+          wsl -d Claude-WSL -u root --exec /usr/bin/tail -n 30 /run/claude-egress-guard/monitor.log
+          exit 0

@@ -21,7 +21,8 @@ def main():
             raise SystemExit("Unexpected source path")
         data = path.read_bytes()
         rows.append([row, base64.b64encode(data).decode()])
-    payload = json.dumps({"implementation": (here / "deploy.py").read_text(encoding="utf-8"), "rows": rows})
+    payload = json.dumps({"implementation": (here / "deploy.py").read_text(encoding="utf-8"), "rows": rows,
+                          "components": list(json.loads((here / "components.json").read_text(encoding="utf-8")))})
     check = """
 import argparse, base64, gzip, json, sys
 from pathlib import Path
@@ -30,6 +31,9 @@ ns = {"__file__": "/dev/stdin", "__name__": "verify_release"}
 exec(compile(release["implementation"], "deploy.py", "exec"), ns)
 rows = [(Path(r["path"]), r, base64.b64decode(content)) for r, content in release["rows"]]
 args = argparse.Namespace(rehearsal=False, live=True)
+selected = Path("/var/lib/claude-workstation-rebuild/components.json")
+args.components = json.loads(selected.read_text()) if selected.exists() else release["components"]
+rows = [row for row in rows if row[1]["component"] in args.components]
 ns["verify"](rows, ns["get_pin"](args), args)
 """
     subprocess.run(["wsl.exe", "-d", args.distro, "-u", "root", "--exec", "python3", "-c", check],

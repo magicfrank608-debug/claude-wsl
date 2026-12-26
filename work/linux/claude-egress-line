@@ -1,0 +1,21 @@
+#!/usr/bin/python3 -I
+"""Status line of Claude Code: tells a closed gate apart from a failing service."""
+import json
+import time
+
+REASONS = {'manual_close': '手动断网', 'exit_changed': '固定 IP 刚更换，等待核验',
+           'recovery_checks_pending': '检测已恢复，正在复核'}
+try:
+    with open('/run/claude-egress-guard/status.json', encoding='utf-8') as stream:
+        status = json.load(stream)
+    others = sorted({p['ip'] for p in status.get('probes', []) if p.get('ip') and p['ip'] != status.get('expected_ip')})
+    if status.get('open') and 0 <= time.time() - status.get('checked_at', 0) < 20:
+        text = '固定 IP 正常'
+    else:
+        reason = REASONS.get(status.get('reason')) or ('出口 IP 不符' if others else '检测站点无响应')
+        if status.get('open'):
+            reason = '出口守卫没有运行'
+        text = f'已断网：{reason}。在 Windows 上打开 Claude-WSL，点“恢复网络”'
+except (OSError, ValueError, KeyError):
+    text = '无法读取网络状态'
+print(text)

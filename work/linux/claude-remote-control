@@ -93,6 +93,9 @@ if action=='ensure':
     runtime.mkdir(exist_ok=True)
     os.chown(runtime,pwd.getpwnam('xrdp').pw_uid,grp.getgrnam('xrdp').gr_gid)
     runtime.chmod(0o750)
+    logs=Path('/var/log/claude-remote-desktop')
+    logs.mkdir(exist_ok=True,mode=0o750)
+    os.chown(logs,pwd.getpwnam('xrdp').pw_uid,grp.getgrnam('xrdp').gr_gid)
     # The user-facing entry is enabled only after the restricted screen exists.
     if not alive('bridge','socat'):
         worker('bridge','claude',['/usr/bin/socat','TCP4-LISTEN:59191,bind=127.0.0.1,reuseaddr,fork',

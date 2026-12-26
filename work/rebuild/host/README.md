@@ -25,7 +25,7 @@ $private = Read-Host '输入已恢复的私有代理参数目录'
 
 初始化器在复制前后离线校验输入并限制新机目录权限。实际出口复核需要供应商及检测站点可达。
 
-Linux 生产恢复完成后用新工作区的 Claude-WSL.cmd shell 进入终端。启动器工作区与发行版的虚拟磁盘分别使用独立目录。应用、导入及本地桌面的入口均在工作区根目录。需要 Windows Cursor 时，将 Cursor.exe 加入 PATH 或将其完整路径设为环境变量 CLAUDE_WSL_CURSOR_PATH。
+Linux 生产恢复完成后用新工作区的 .\Claude-WSL shell 进入终端。启动器工作区与发行版的虚拟磁盘分别使用独立目录。应用、导入及本地桌面的入口均在工作区根目录。需要 Windows Cursor 时，将 Cursor.exe 加入 PATH 或将其完整路径设为环境变量 CLAUDE_WSL_CURSOR_PATH。
 
 ## 本机 Cursor SSH
 
