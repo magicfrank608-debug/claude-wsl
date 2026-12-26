@@ -169,7 +169,7 @@ dialog::backdrop{background:#0008}dialog p{margin:10px 0}
     <p class="bad">Linux 里安装的程序和没有备份的文件会永久丢失，例如下载目录和数据库。</p>
     <label class="check"><input type="checkbox" id="dropOk">我已保存工作，可以删除 Linux 环境</label>
   </div>
-  <p class="dim">程序文件会放进回收站，文件夹里你自己的文件不会动。请先关掉旧版的黑色窗口。</p>
+  <p class="dim">清单内的程序文件会放进回收站，已识别的代理设置会永久删除。清单外的文件会保留。请先关掉旧版的黑色窗口。</p>
   <div class="actions end"><button type="button" id="dropNo">取消</button><button type="button" class="danger" id="dropYes">卸载旧版</button></div>
 </dialog>
 
@@ -474,16 +474,16 @@ $('adopt').onclick = async () => {
 };
 $('drop').onclick = $('dropFirst').onclick = () => {
   const found = env.oldFolders;
-  $('dropFolder').value = found[0] ?? '';
+  $('dropFolder').value = found.length === 1 ? found[0] : '';
   $('dropList').replaceChildren(...found.map(f => new Option(f, f)));
-  $('dropHint').textContent = found.length > 1 ? `找到了 ${found.length} 个旧版，一次删除一个。` : found.length ? '已自动找到，请核对。' : '没有自动找到旧版。请在资源管理器里打开旧版文件夹，把地址栏里的位置粘贴到这里。';
+  $('dropHint').textContent = found.length > 1 ? `找到了 ${found.length} 个旧版，请选择要卸载的文件夹。` : found.length ? '已自动找到，请核对。' : '没有自动找到旧版。请在资源管理器里打开旧版文件夹，把地址栏里的位置粘贴到这里。';
   $('dropWarn').hidden = !env.oldCopy; $('dropLinuxRow').hidden = env.distro === 'missing';
   $('dropShared').textContent = env.configured ? '新版和旧版共用这一个 Linux 环境。删除后，新版要核对固定 IP、重新点“安装”才能用，代理设置会保留。不勾选，新版可以继续使用它。' : '不勾选就保留，新版可以直接更新它。';
   $('dropLinux').checked = $('dropOk').checked = false; $('dropBackup').checked = true; dropState();
   $('dropOld').showModal();
 };
-const dropState = () => { $('dropMore').hidden = !$('dropLinux').checked; $('dropYes').disabled = $('dropLinux').checked && !$('dropOk').checked; };
-$('dropLinux').onchange = $('dropOk').onchange = dropState;
+const dropState = () => { $('dropMore').hidden = !$('dropLinux').checked; $('dropYes').disabled = !$('dropFolder').value.trim() || ($('dropLinux').checked && !$('dropOk').checked); };
+$('dropFolder').oninput = $('dropLinux').onchange = $('dropOk').onchange = dropState;
 $('dropNo').onclick = () => $('dropOld').close();
 $('dropYes').onclick = async () => {
   $('dropOld').close();
