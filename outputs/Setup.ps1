@@ -13,7 +13,7 @@ param(
     [switch]$Adopt,              # Take over the settings of a copy in another folder
     [switch]$Uninstall,          # Back up personal files, then remove everything
     [switch]$NoBackup,           # With -Uninstall: no backup
-    [string]$RemoveOld,          # Remove the copy in this other folder. With -Uninstall also the distribution
+    [string]$RemoveOld,          # Remove the copy in this other folder. With -Uninstall also the distribution, but not the settings here
     [switch]$CheckOnly,
     [switch]$Json                # With -CheckOnly: print the result for the control panel
 )
@@ -313,7 +313,7 @@ function Remove-Distribution([bool]$Complete, $Resume) {
     & $wsl --shutdown
 }
 # Leaves nothing behind except this folder, the backups and what the user made elsewhere.
-function Uninstall-Everything {
+function Uninstall-Everything([switch]$KeepSettings) {
     $exists = (Get-Distributions) -contains $name
     $archive = $null
     # A backup that was never restored holds the real files, so it stays the pending one.
@@ -336,6 +336,12 @@ function Uninstall-Everything {
         if ($LASTEXITCODE -ne 0) { if ($new) { Remove-Item -LiteralPath $pending }; throw '无法删除 Linux 环境。请重启电脑再试。' }
         # WSL can leave the empty folder behind.
         if ((Test-Path -LiteralPath $InstallDirectory) -and !(Get-ChildItem -LiteralPath $InstallDirectory -Force)) { Remove-Item -LiteralPath $InstallDirectory }
+    }
+    if ($KeepSettings) {
+        # What the panel knows about the distribution. A new installation uses the settings again.
+        foreach ($item in $record, (Join-Path $root 'runtime/guest-version')) { if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item -Force } }
+        if ($archive) { Write-Host "个人文件的备份：$archive" }
+        return
     }
     Write-Phase '删除代理程序和设置'
     foreach ($process in @(Get-Process -Name mihomo -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq [IO.Path]::GetFullPath($proxyExe) })) {
@@ -491,10 +497,9 @@ try {
     if ($RemoveOld) {
         $RemoveOld = [IO.Path]::GetFullPath($RemoveOld)
         Assert-OldFolder $RemoveOld
-        # The new version uses the distribution as soon as it has settings of its own.
-        if ($Uninstall -and (Test-Path -LiteralPath (Join-Path $proxyDirectory 'exit.json'))) { throw '新版正在使用 Linux 环境，所以没有删除。' }
         Assert-OldFolderUnused $RemoveOld
-        if ($Uninstall) { Uninstall-Everything }
+        # Both versions share the one distribution. The settings of this version stay.
+        if ($Uninstall) { Uninstall-Everything -KeepSettings:(Test-Path -LiteralPath (Join-Path $proxyDirectory 'exit.json')) }
         Remove-OldFolder $RemoveOld
         exit 0
     }
