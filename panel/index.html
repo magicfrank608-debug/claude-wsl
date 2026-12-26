@@ -62,7 +62,7 @@ dialog::backdrop{background:#0008}dialog p{margin:10px 0}
 </section>
 
 <section id="old" hidden>
-  <div class="head"><div><p>找到了以前用的 Claude-WSL</p><p class="dim" id="oldText"></p></div><button type="button" class="main" id="adopt">沿用旧版设置</button></div>
+  <div class="head"><div><p>找到了以前用的 Claude-WSL</p><p class="dim" id="oldText"></p></div><div class="actions"><button type="button" class="main" id="adopt">沿用旧版设置</button><button type="button" id="dropFirst">卸载旧版…</button></div></div>
 </section>
 
 <section aria-labelledby="verdict">
@@ -141,6 +141,7 @@ dialog::backdrop{background:#0008}dialog p{margin:10px 0}
   <div class="actions gap">
     <button type="button" id="diagnose">生成诊断报告</button>
     <button type="button" id="updateApps" hidden>更新应用和系统补丁</button>
+    <button type="button" id="drop">卸载旧版…</button>
     <button type="button" id="reinstall" class="danger" hidden>删除并重新安装…</button>
     <button type="button" id="uninstall" class="danger" hidden>卸载…</button>
   </div>
@@ -156,6 +157,22 @@ dialog::backdrop{background:#0008}dialog p{margin:10px 0}
   <label class="check"><input type="checkbox" id="askOk">我已保存工作，可以删除旧环境</label>
   <div class="actions end"><button type="button" id="askNo">取消</button><button type="button" class="danger" id="askYes" disabled>删除并重新安装</button></div>
 </dialog>
+<dialog id="dropOld" aria-labelledby="dropTitle">
+  <h2 id="dropTitle">卸载旧版</h2>
+  <p>删除旧版的程序文件和旧版里保存的代理设置。新版的文件夹和设置不受影响。</p>
+  <label>旧版文件夹的位置<input id="dropFolder" list="dropList" autocomplete="off" spellcheck="false" placeholder="例如 D:\claude-wsl-main"></label><datalist id="dropList"></datalist>
+  <p class="dim" id="dropHint"></p>
+  <p id="dropWarn">你还没有沿用旧版设置。现在卸载，代理要重新填写。想保留就先取消，点“沿用旧版设置”。</p>
+  <label class="check" id="dropLinuxRow"><input type="checkbox" id="dropLinux"><span>完整删除：连 Linux 环境一起删除<small id="dropShared"></small></span></label>
+  <div id="dropMore" hidden>
+    <label class="check"><input type="checkbox" id="dropBackup"><span>先备份项目、Claude 登录状态、Git 和 SSH 设置<small>保存在 %LOCALAPPDATA%\Claude-WSL-Backup，里面有登录信息。以后安装时会自动恢复。</small></span></label>
+    <p class="bad">Linux 里安装的程序和没有备份的文件会永久丢失，例如下载目录和数据库。</p>
+    <label class="check"><input type="checkbox" id="dropOk">我已保存工作，可以删除 Linux 环境</label>
+  </div>
+  <p class="dim">清单内的程序文件会放进回收站，已识别的代理设置会永久删除。清单外的文件会保留。请先关掉旧版的黑色窗口。</p>
+  <div class="actions end"><button type="button" id="dropNo">取消</button><button type="button" class="danger" id="dropYes">卸载旧版</button></div>
+</dialog>
+
 <dialog id="remove" aria-labelledby="removeTitle">
   <h2 id="removeTitle">卸载 Claude-WSL</h2>
   <p>会删除 Linux 环境和里面的所有程序、代理设置、防火墙规则和桌面快捷方式。最后会请求管理员权限，请点“是”。</p>
@@ -285,7 +302,7 @@ function buttons(s = last) {
   $('close').disabled = $('stop').disabled = locked || s.distro !== 'running';
   $('install').disabled = $('update').disabled = $('reinstall').disabled = locked || !env || !ready();
   $('apps').disabled = locked || !s.protected;
-  $('updateApps').disabled = $('uninstall').disabled = $('adopt').disabled = locked;
+  $('updateApps').disabled = $('uninstall').disabled = $('adopt').disabled = $('dropFirst').disabled = $('drop').disabled = locked || !env;
   $('newsGo').disabled = $('check').disabled = locked;
   $('subLoad').disabled = $('verge').disabled = $('pick').disabled = $('subUpdate').disabled = locked;
   $('launch').hidden = !usable;
@@ -453,7 +470,24 @@ $('adopt').onclick = async () => {
   const r = await act('adopt');
   if (!r) return;
   await loadConfig().catch(() => {}); await loadEnvironment();
-  r.ok ? say('已沿用旧版设置。确认一切正常后，可以删除旧文件夹。', 'ok') : say('没有完成，请看上方的失败步骤。', 'bad');
+  r.ok ? say('已沿用旧版设置。确认一切正常后，可以点最下面的“卸载旧版”。', 'ok') : say('没有完成，请看上方的失败步骤。', 'bad');
+};
+$('drop').onclick = $('dropFirst').onclick = () => {
+  const found = env.oldFolders;
+  $('dropFolder').value = found.length === 1 ? found[0] : '';
+  $('dropList').replaceChildren(...found.map(f => new Option(f, f)));
+  $('dropHint').textContent = found.length > 1 ? `找到了 ${found.length} 个旧版，请选择要卸载的文件夹。` : found.length ? '已自动找到，请核对。' : '没有自动找到旧版。请在资源管理器里打开旧版文件夹，把地址栏里的位置粘贴到这里。';
+  $('dropWarn').hidden = !env.oldCopy; $('dropLinuxRow').hidden = env.distro === 'missing';
+  $('dropShared').textContent = env.configured ? '新版和旧版共用这一个 Linux 环境。删除后，新版要核对固定 IP、重新点“安装”才能用，代理设置会保留。不勾选，新版可以继续使用它。' : '不勾选就保留，新版可以直接更新它。';
+  $('dropLinux').checked = $('dropOk').checked = false; $('dropBackup').checked = true; dropState();
+  $('dropOld').showModal();
+};
+const dropState = () => { $('dropMore').hidden = !$('dropLinux').checked; $('dropYes').disabled = !$('dropFolder').value.trim() || ($('dropLinux').checked && !$('dropOk').checked); };
+$('dropFolder').oninput = $('dropLinux').onchange = $('dropOk').onchange = dropState;
+$('dropNo').onclick = () => $('dropOld').close();
+$('dropYes').onclick = async () => {
+  $('dropOld').close();
+  if (await act('remove-old', { confirm: true, folder: $('dropFolder').value, linux: $('dropLinux').checked, backup: $('dropBackup').checked })) { setupSeen = true; scrollTo({ top: 0, behavior: 'smooth' }); }
 };
 $('uninstall').onclick = () => { $('removeOk').checked = false; $('removeBackup').checked = true; $('removeYes').disabled = true; $('remove').showModal(); };
 $('removeOk').onchange = () => { $('removeYes').disabled = !$('removeOk').checked; };
